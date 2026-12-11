@@ -1,0 +1,83 @@
+import { useEffect, useState } from 'react'
+import { navLinks } from '../lib/navLinks'
+import Button from './Button'
+import Container from './Container'
+import Logo from './Logo'
+
+const linkClass =
+  'rounded-md text-sm font-medium text-ink-soft transition-colors hover:text-ink ' +
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+
+export default function Navbar() {
+  const [open, setOpen] = useState(false)
+  const close = () => setOpen(false)
+
+  // Escape closes the mobile menu.
+  useEffect(() => {
+    if (!open) return
+    const onKeyDown = (event) => event.key === 'Escape' && setOpen(false)
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [open])
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-line bg-paper/85 backdrop-blur">
+      <Container className="flex h-16 items-center justify-between gap-6">
+        <Logo />
+
+        <nav aria-label="Main" className="hidden items-center gap-7 md:flex">
+          {navLinks.map((link) => (
+            <a key={link.href} href={link.href} className={linkClass}>
+              {link.label}
+            </a>
+          ))}
+        </nav>
+
+        <div className="hidden items-center gap-2 md:flex">
+          <Button to="/login" variant="ghost">
+            Log in
+          </Button>
+          <Button to="/signup">Get started</Button>
+        </div>
+
+        <button
+          type="button"
+          className="inline-flex size-11 items-center justify-center rounded-lg text-ink hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:hidden"
+          aria-label={open ? 'Close menu' : 'Open menu'}
+          aria-expanded={open}
+          aria-controls="mobile-menu"
+          onClick={() => setOpen(!open)}
+        >
+          <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+            {open ? <path d="M6 6l12 12M18 6L6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+          </svg>
+        </button>
+      </Container>
+
+      {open && (
+        <div id="mobile-menu" className="animate-menu-in border-t border-line bg-paper md:hidden">
+          <Container className="flex flex-col py-3">
+            {navLinks.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                onClick={close}
+                className="flex h-12 items-center border-b border-line text-base font-medium text-ink last:border-b-0"
+              >
+                {link.label}
+              </a>
+            ))}
+            <div className="mt-4 flex flex-col gap-2 pb-2">
+              <Button to="/signup" size="lg" onClick={close}>
+                Get started
+              </Button>
+              <Button to="/login" variant="secondary" size="lg" onClick={close}>
+                Log in
+              </Button>
+            </div>
+          </Container>
+        </div>
+      )}
+    </header>
+  )
+}

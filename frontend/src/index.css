@@ -1,1 +1,69 @@
 @import "tailwindcss";
+
+@theme {
+  /* Typefaces: Bricolage Grotesque for headings, Figtree for everything else. */
+  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", ui-sans-serif,
+    system-ui, sans-serif;
+
+  /* Colors */
+  --color-paper: #fbfbfe; /* page background */
+  --color-ink: #0f1b3d; /* dark navy text */
+  --color-ink-soft: #55607d; /* secondary text (6:1 contrast on paper) */
+  --color-line: #e3e6f0; /* borders and dividers */
+  --color-brand: #4f46e5; /* indigo accent */
+  --color-brand-strong: #4338ca; /* hover and pressed */
+  --color-brand-soft: #eef0ff; /* light indigo tint */
+
+  /* The one motion the base ships with: menus opening. */
+  --animate-menu-in: menu-in 150ms ease-out;
+  @keyframes menu-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 5rem; /* keep anchor targets clear of the sticky navbar */
+  }
+
+  body {
+    background-color: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+  }
+
+  ::selection {
+    background-color: var(--color-brand-soft);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

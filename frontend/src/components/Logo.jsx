@@ -1,0 +1,31 @@
+import { Link } from 'react-router-dom'
+
+// Two stacked upward chevrons: rank insignia, a nod to "pilot" and to moving up.
+export function LogoMark({ className = 'size-7' }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-hidden="true">
+      <rect width="32" height="32" rx="8" fill="#4f46e5" />
+      <path
+        d="M9 16l7-6 7 6M9 23l7-6 7 6"
+        fill="none"
+        stroke="#fff"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+export default function Logo() {
+  return (
+    <Link
+      to="/"
+      aria-label="CareerPilot AI home"
+      className="inline-flex items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"
+    >
+      <LogoMark />
+      <span className="font-display text-lg font-semibold tracking-tight">CareerPilot AI</span>
+    </Link>
+  )
+}
