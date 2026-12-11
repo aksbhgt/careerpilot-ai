@@ -2,31 +2,7 @@ import { Route, Routes } from 'react-router-dom'
 import Button from './components/Button'
 import Container from './components/Container'
 import Layout from './components/Layout'
-
-// Temporary pages. The real landing page replaces Home in Step 3.
-function Home() {
-  return (
-    <Container className="py-16 sm:py-24">
-      <h1 className="max-w-2xl text-4xl sm:text-5xl">Design base is ready</h1>
-      <p className="mt-4 max-w-prose text-lg text-ink-soft">
-        Colors, type, buttons, navbar and footer are in place. This placeholder page gets replaced by
-        the landing page in the next step.
-      </p>
-      <div className="mt-8 flex flex-wrap gap-3">
-        <Button size="lg">Primary</Button>
-        <Button size="lg" variant="secondary">
-          Secondary
-        </Button>
-        <Button size="lg" variant="ghost">
-          Ghost
-        </Button>
-        <Button size="lg" disabled>
-          Disabled
-        </Button>
-      </div>
-    </Container>
-  )
-}
+import Landing from './pages/Landing'
 
 function NotFound() {
   return (
@@ -44,7 +20,7 @@ export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route index element={<Home />} />
+        <Route index element={<Landing />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
