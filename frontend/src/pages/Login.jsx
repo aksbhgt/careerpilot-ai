@@ -74,6 +74,9 @@ export default function Login() {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
+        <p className="text-sm">
+  <TextLink to="/forgot-password">Forgot password?</TextLink>
+</p>
         <Button type="submit" size="lg" className="w-full" disabled={submitting}>
           {submitting ? 'Logging in…' : 'Log in'}
         </Button>

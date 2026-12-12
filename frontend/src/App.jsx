@@ -9,6 +9,8 @@ import AuthCallback from './pages/AuthCallback'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
+import ForgotPassword from './pages/ForgotPassword'
+import ResetPassword from './pages/ResetPassword'
 import Account from './pages/dashboard/Account'
 import Interview from './pages/dashboard/Interview'
 import Overview from './pages/dashboard/Overview'
@@ -45,9 +47,12 @@ export default function App() {
         <Route element={<GuestRoute />}>
           <Route path="login" element={<Login />} />
           <Route path="signup" element={<Signup />} />
+          <Route path="forgot-password" element={<ForgotPassword />} />
         </Route>
 
         <Route path="auth/callback" element={<AuthCallback />} />
+        {/* Not a guest route: the reset link logs the person in before they set a password. */}
+<Route path="auth/reset-password" element={<ResetPassword />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

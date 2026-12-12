@@ -3,6 +3,7 @@ import { supabase } from '../lib/supabaseClient'
 import { AuthContext } from './authContext'
 
 const callbackUrl = () => `${window.location.origin}/auth/callback`
+const resetUrl = () => `${window.location.origin}/auth/reset-password`
 
 export default function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
@@ -33,6 +34,14 @@ export default function AuthProvider({ children }) {
       signOut: () => supabase.auth.signOut(),
       resendConfirmation: (email) =>
         supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: callbackUrl() } }),
+      requestPasswordReset: (email) =>
+  supabase.auth.resetPasswordForEmail(email, { redirectTo: resetUrl() }),
+
+updatePassword: async (password) => {
+  const result = await supabase.auth.updateUser({ password })
+  if (!result.error) await supabase.auth.signOut({ scope: 'others' })
+  return result
+},
     }),
     [session, loading],
   )
