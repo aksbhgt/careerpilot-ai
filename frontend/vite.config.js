@@ -8,4 +8,6 @@ export default defineConfig({
   // The backend's CORS rule and Supabase's Site URL expect exactly this port,
   // so fail loudly instead of silently switching to 5174.
   server: { port: 5173, strictPort: true },
+  // The Supabase library pushes the main bundle just past the default 500 kB warning.
+  build: { chunkSizeWarningLimit: 600 },
 })

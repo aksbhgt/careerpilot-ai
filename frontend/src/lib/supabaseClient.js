@@ -17,6 +17,18 @@ function isPrivilegedKey(key) {
   }
 }
 
+// Supabase removes the email-link parameters from the address bar as soon as the client
+// starts, so read any error in them first. The /auth/callback page shows it.
+function readUrlAuthError() {
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+  const query = new URLSearchParams(window.location.search)
+  const get = (name) => hash.get(name) ?? query.get(name)
+  if (!get('error')) return null
+  return { code: get('error_code'), message: get('error_description') }
+}
+
+export const initialAuthError = readUrlAuthError()
+
 if (!url || !publishableKey) {
   throw new Error(
     'Missing Supabase settings. Copy frontend/.env.example to frontend/.env, fill in ' +

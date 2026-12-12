@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../hooks/useAuth'
 import { navLinks } from '../lib/navLinks'
 import Button from './Button'
 import Container from './Container'
@@ -7,6 +9,51 @@ import Logo from './Logo'
 const linkClass =
   'rounded-md text-sm font-medium text-ink-soft transition-colors hover:text-ink ' +
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+
+// Login, signup, dashboard and logout buttons. `mobile` stacks them full width.
+function AuthActions({ mobile = false, onDone = () => {} }) {
+  const { session, loading, signOut } = useAuth()
+  const navigate = useNavigate()
+  const size = mobile ? 'lg' : 'md'
+
+  if (loading) return null
+
+  if (session) {
+    const handleLogout = async () => {
+      await signOut()
+      onDone()
+      navigate('/')
+    }
+    return (
+      <>
+        <Button to="/dashboard" size={size} variant={mobile ? 'primary' : 'ghost'} onClick={onDone}>
+          Dashboard
+        </Button>
+        <Button size={size} variant="secondary" onClick={handleLogout}>
+          Log out
+        </Button>
+      </>
+    )
+  }
+
+  return mobile ? (
+    <>
+      <Button to="/signup" size={size} onClick={onDone}>
+        Get started
+      </Button>
+      <Button to="/login" size={size} variant="secondary" onClick={onDone}>
+        Log in
+      </Button>
+    </>
+  ) : (
+    <>
+      <Button to="/login" variant="ghost">
+        Log in
+      </Button>
+      <Button to="/signup">Get started</Button>
+    </>
+  )
+}
 
 export default function Navbar() {
   const [open, setOpen] = useState(false)
@@ -34,10 +81,7 @@ export default function Navbar() {
         </nav>
 
         <div className="hidden items-center gap-2 md:flex">
-          <Button to="/login" variant="ghost">
-            Log in
-          </Button>
-          <Button to="/signup">Get started</Button>
+          <AuthActions />
         </div>
 
         <button
@@ -68,12 +112,7 @@ export default function Navbar() {
               </a>
             ))}
             <div className="mt-4 flex flex-col gap-2 pb-2">
-              <Button to="/signup" size="lg" onClick={close}>
-                Get started
-              </Button>
-              <Button to="/login" variant="secondary" size="lg" onClick={close}>
-                Log in
-              </Button>
+              <AuthActions mobile onDone={close} />
             </div>
           </Container>
         </div>

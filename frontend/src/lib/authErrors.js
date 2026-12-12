@@ -1,0 +1,19 @@
+// Turns a Supabase auth error into a message a first-time user can act on.
+const messages = {
+  invalid_credentials: 'Email or password is incorrect.',
+  email_not_confirmed: 'Confirm your email first. Open the link we sent to your inbox.',
+  weak_password: 'Choose a stronger password with at least 8 characters.',
+  email_address_invalid: 'Enter a valid email address.',
+  user_already_exists: 'An account with this email already exists. Log in instead.',
+  over_email_send_rate_limit: 'Too many emails sent. Wait a few minutes and try again.',
+  over_request_rate_limit: 'Too many attempts. Wait a few minutes and try again.',
+  signup_disabled: 'Sign up is closed right now. Please try again later.',
+}
+
+export function authErrorMessage(error) {
+  if (error?.code && messages[error.code]) return messages[error.code]
+  if (error?.name === 'AuthRetryableFetchError') {
+    return "Can't reach the server. Check your internet connection and try again."
+  }
+  return 'Something went wrong. Please try again.'
+}

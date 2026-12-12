@@ -5,11 +5,14 @@ import '@fontsource-variable/figtree'
 import '@fontsource-variable/bricolage-grotesque'
 import './index.css'
 import App from './App.jsx'
+import AuthProvider from './hooks/AuthProvider.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <BrowserRouter>
-      <App />
+      <AuthProvider>
+        <App />
+      </AuthProvider>
     </BrowserRouter>
   </StrictMode>,
 )
