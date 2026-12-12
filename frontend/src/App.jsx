@@ -1,14 +1,18 @@
 import { Route, Routes } from 'react-router-dom'
 import Button from './components/Button'
 import Container from './components/Container'
+import DashboardLayout from './components/dashboard/DashboardLayout'
 import GuestRoute from './components/GuestRoute'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
 import AuthCallback from './pages/AuthCallback'
-import Dashboard from './pages/Dashboard'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
 import Signup from './pages/Signup'
+import Account from './pages/dashboard/Account'
+import Interview from './pages/dashboard/Interview'
+import Overview from './pages/dashboard/Overview'
+import Resume from './pages/dashboard/Resume'
 
 function NotFound() {
   return (
@@ -25,6 +29,16 @@ function NotFound() {
 export default function App() {
   return (
     <Routes>
+      {/* Logged-in area: its own layout, without the marketing navbar and footer. */}
+      <Route element={<ProtectedRoute />}>
+        <Route element={<DashboardLayout />}>
+          <Route path="dashboard" element={<Overview />} />
+          <Route path="dashboard/resume" element={<Resume />} />
+          <Route path="dashboard/interview" element={<Interview />} />
+          <Route path="dashboard/account" element={<Account />} />
+        </Route>
+      </Route>
+
       <Route element={<Layout />}>
         <Route index element={<Landing />} />
 
@@ -34,11 +48,6 @@ export default function App() {
         </Route>
 
         <Route path="auth/callback" element={<AuthCallback />} />
-
-        <Route element={<ProtectedRoute />}>
-          <Route path="dashboard" element={<Dashboard />} />
-        </Route>
-
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

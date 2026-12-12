@@ -17,11 +17,11 @@ export function LogoMark({ className = 'size-7' }) {
   )
 }
 
-export default function Logo() {
+export default function Logo({ to = '/', label = 'CareerPilot AI home' }) {
   return (
     <Link
-      to="/"
-      aria-label="CareerPilot AI home"
+      to={to}
+      aria-label={label}
       className="inline-flex items-center gap-2.5 rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand"
     >
       <LogoMark />
