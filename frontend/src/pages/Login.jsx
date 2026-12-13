@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import Alert from '../components/Alert'
 import AuthCard from '../components/AuthCard'
 import Button from '../components/Button'
@@ -13,13 +14,19 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
+  const location = useLocation()
   const [notice, setNotice] = useState('')
+  const [stateNoticeSeen, setStateNoticeSeen] = useState(false)
+  // A notice passed through navigation (for example after account deletion). Read it on every render,
+  // because this page may already be mounted by the time the navigation arrives.
+  const shownNotice = notice || (stateNoticeSeen ? '' : (location.state?.notice ?? ''))
 
   async function handleSubmit(event) {
     event.preventDefault()
     setSubmitting(true)
     setError(null)
     setNotice('')
+    setStateNoticeSeen(true)
     const { error: signInError } = await signIn({ email: email.trim(), password })
     if (signInError) {
       setError(signInError)
@@ -50,7 +57,7 @@ export default function Login() {
     >
       <form onSubmit={handleSubmit} className="space-y-5">
         {error && <Alert>{authErrorMessage(error)}</Alert>}
-        {notice && <Alert tone="success">{notice}</Alert>}
+        {shownNotice && <Alert tone="success">{shownNotice}</Alert>}
         {error?.code === 'email_not_confirmed' && (
           <Button variant="secondary" className="w-full" onClick={handleResend}>
             Resend confirmation email

@@ -10,6 +10,7 @@ const variants = {
   primary: 'bg-brand text-white hover:bg-brand-strong',
   secondary: 'border border-line bg-white text-ink hover:border-ink/30 hover:bg-brand-soft/50',
   ghost: 'text-ink hover:bg-brand-soft',
+  danger: 'bg-red-700 text-white hover:bg-red-800',
 }
 
 const sizes = {

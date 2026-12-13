@@ -12,9 +12,9 @@ export const dashboardNav = [
     label: 'Resume',
     icon: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5',
     card: true,
-    title: 'Analyze and improve your resume',
-    description:
-      'Upload your resume, see your ATS score and fixes, then download an improved version.',
+    ready: true,
+    title: 'Your resumes',
+    description: 'Upload a resume and manage the ones you saved. Analysis and improvements come next.',
   },
   {
     to: '/dashboard/interview',
@@ -30,7 +30,8 @@ export const dashboardNav = [
     label: 'Account',
     icon: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 3.6-6 8-6s8 2 8 6',
     card: true,
+    ready: true,
     title: 'Your account',
-    description: 'Update your details and delete your data whenever you like.',
+    description: 'See your account details, or delete your account and everything stored with it.',
   },
 ]

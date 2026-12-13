@@ -31,7 +31,7 @@ export default function AuthProvider({ children }) {
           options: { data: { full_name: fullName }, emailRedirectTo: callbackUrl() },
         }),
       signIn: ({ email, password }) => supabase.auth.signInWithPassword({ email, password }),
-      signOut: () => supabase.auth.signOut(),
+      signOut: (options) => supabase.auth.signOut(options),
       resendConfirmation: (email) =>
         supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: callbackUrl() } }),
       requestPasswordReset: (email) =>

@@ -13,14 +13,14 @@ export default function Overview() {
     <>
       <h1 className="text-3xl sm:text-4xl">{firstName ? `Welcome, ${firstName}` : 'Welcome'}</h1>
       <p className="mt-3 max-w-prose text-lg text-ink-soft">
-        Your account is ready. The tools below are still being built, so none of them work yet.
+        Your account is ready. You can upload and manage resumes now. The other tools are still being built.
       </p>
 
       <div className="mt-8">
         <AccountPanel state={meState} onRetry={meState.retry} />
       </div>
 
-      <h2 className="mt-12 text-2xl">What's coming</h2>
+      <h2 className="mt-12 text-2xl">Your tools</h2>
       <ul className="mt-5 grid gap-4 md:grid-cols-3">
         {dashboardNav
           .filter((item) => item.card)
@@ -36,7 +36,7 @@ export default function Overview() {
                 <h3 className="mt-4 text-lg">{item.title}</h3>
                 <p className="mt-2 flex-1 text-sm text-ink-soft">{item.description}</p>
                 <span className="mt-4 self-start rounded-full bg-brand-soft px-2.5 py-1 text-xs font-medium text-brand-strong">
-                  Coming soon
+                  {item.ready ? 'Available' : 'Coming soon'}
                 </span>
               </Link>
             </li>
