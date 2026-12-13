@@ -1,41 +1,80 @@
-"""Saves an extracted resume. The only code that writes resume text to the database."""
-
-from app.resume_files import ExtractedResume
+"""Secure database operations for stored resumes."""
 
 TABLE = "resume_runs"
+PROFILE_TABLE = "profiles"
 STATUS_EXTRACTED = "extracted"
 
-
-class ResumeStoreError(Exception):
-    """The database did not confirm the save. Carries no details on purpose: a database error
-    message can quote the row it rejected, which would put resume text in the logs."""
-
-
-def create_resume_run(db, user_id: str, resume: ExtractedResume) -> str:
-    """Insert a row owned by `user_id` and return its id.
-
-    `user_id` must be the id from the verified login token, never a value from the request.
-    The original file is not kept, only the extracted text.
-    """
-    row = {
-        "user_id": user_id,
-        "file_type": resume.file_type,
-        "page_count": resume.pages,
-        "status": STATUS_EXTRACTED,
-        "resume_text": resume.text,
-    }
-    try:
-        result = db.table(TABLE).insert(row).execute()
-        return str(result.data[0]["id"])
-    except Exception:
-        raise ResumeStoreError from None
-# Columns the API may return.
 SUMMARY_COLUMNS = "id,file_type,page_count,status,created_at"
 DETAIL_COLUMNS = SUMMARY_COLUMNS + ",resume_text"
 
 
+class ResumeStoreError(Exception):
+    """Database failure without exposing sensitive database details."""
+
+
+class ResumeLimitReached(Exception):
+    def __init__(self, limit: int):
+        self.limit = limit
+        super().__init__("Resume storage limit reached.")
+
+
+def get_resume_plan(db, user_id: str) -> str:
+    """Read the plan from the database, never from client input."""
+    try:
+        result = (
+            db.table(PROFILE_TABLE)
+            .select("plan")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        return result.data[0]["plan"] if result.data else "free"
+    except Exception:
+        raise ResumeStoreError from None
+
+
+def count_resume_runs(db, user_id: str) -> int:
+    """Count only resumes belonging to the verified user."""
+    try:
+        result = (
+            db.table(TABLE)
+            .select("id")
+            .eq("user_id", user_id)
+            .execute()
+        )
+        return len(result.data or [])
+    except Exception:
+        raise ResumeStoreError from None
+
+
+def create_resume_run(db, user_id: str, resume) -> str:
+    """Atomically enforce the plan limit and insert the resume."""
+    try:
+        result = db.rpc(
+            "create_resume_run_with_limit",
+            {
+                "p_user_id": user_id,
+                "p_file_type": resume.file_type,
+                "p_page_count": resume.pages,
+                "p_resume_text": resume.text,
+            },
+        ).execute()
+
+        data = result.data
+        if isinstance(data, list):
+            data = data[0] if data else {}
+
+        if not data.get("created"):
+            raise ResumeLimitReached(int(data.get("limit", 5)))
+
+        return str(data["id"])
+    except ResumeLimitReached:
+        raise
+    except Exception:
+        raise ResumeStoreError from None
+
+
 def list_resume_runs(db, user_id: str, limit: int) -> list[dict]:
-    """Return the newest resumes owned by this user."""
     try:
         result = (
             db.table(TABLE)
@@ -53,7 +92,6 @@ def list_resume_runs(db, user_id: str, limit: int) -> list[dict]:
 def get_resume_run(
     db, user_id: str, resume_id: str, include_text: bool = False
 ) -> dict | None:
-    """Return one owned resume, or None if missing/not owned."""
     try:
         result = (
             db.table(TABLE)
@@ -64,5 +102,21 @@ def get_resume_run(
             .execute()
         )
         return result.data[0] if result.data else None
+    except Exception:
+        raise ResumeStoreError from None
+
+
+def delete_resume_run(db, user_id: str, resume_id: str) -> bool:
+    """Delete only a resume owned by this user."""
+    try:
+        result = (
+            db.table(TABLE)
+            .delete()
+            .eq("id", resume_id)
+            .eq("user_id", user_id)
+            .select("id")
+            .execute()
+        )
+        return bool(result.data)
     except Exception:
         raise ResumeStoreError from None

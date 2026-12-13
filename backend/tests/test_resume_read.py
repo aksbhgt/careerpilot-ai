@@ -1,4 +1,3 @@
-
 """Tests for GET /api/resume (list) and GET /api/resume/{id} (read)."""
 
 import logging
@@ -25,13 +24,22 @@ B = {**AUTH, "X-Test-User": "user-b"}
 
 
 class Query:
-    """One chained query, like supabase-py's: select/eq/order/limit/execute (and insert)."""
-
-    def __init__(self, db):
-        self.db, self.columns, self.filters, self.order_by, self.max_rows, self.new_row = db, None, [], None, None, None
+    def __init__(self, db, table):
+        self.db = db
+        self.table = table
+        self.columns = None
+        self.filters = []
+        self.order_by = None
+        self.max_rows = None
+        self.operation = "select"
 
     def insert(self, row):
         self.new_row = dict(row)
+        self.operation = "insert"
+        return self
+
+    def delete(self):
+        self.operation = "delete"
         return self
 
     def select(self, columns):
@@ -52,35 +60,115 @@ class Query:
 
     def execute(self):
         self.db.queries.append(self)
+
         if self.db.fail:
-            raise RuntimeError(f"query failed, row contains ({MARKER})")
-        if self.new_row is not None:
-            row = {"id": str(uuid.uuid4()), "created_at": self.db.next_timestamp(), **self.new_row}
+            raise RuntimeError(f"query failed ({MARKER})")
+
+        if self.table == "profiles":
+            user_id = dict(self.filters).get("id")
+            plan = self.db.plans.get(user_id)
+            return SimpleNamespace(data=[{"plan": plan}] if plan else [])
+
+        if self.operation == "insert":
+            row = {
+                "id": str(uuid.uuid4()),
+                "created_at": self.db.next_timestamp(),
+                **self.new_row,
+            }
             self.db.rows.append(row)
             return SimpleNamespace(data=[row])
-        rows = [r for r in self.db.rows if all(r.get(c) == v for c, v in self.filters)]
+
+        matches = [
+            row for row in self.db.rows
+            if all(row.get(key) == value for key, value in self.filters)
+        ]
+
+        if self.operation == "delete":
+            for row in matches:
+                self.db.rows.remove(row)
+
         if self.order_by:
-            rows.sort(key=lambda r: r[self.order_by[0]], reverse=self.order_by[1])
-        rows = rows[: self.max_rows]
-        return SimpleNamespace(data=[{c: r[c] for c in self.columns} for r in rows])
+            matches.sort(
+                key=lambda row: row[self.order_by[0]],
+                reverse=self.order_by[1],
+            )
+
+        if self.max_rows is not None:
+            matches = matches[:self.max_rows]
+
+        if self.columns:
+            matches = [
+                {key: row[key] for key in self.columns if key in row}
+                for row in matches
+            ]
+
+        return SimpleNamespace(data=matches)
+
+
+class RPC:
+    def __init__(self, db, args):
+        self.db = db
+        self.args = args
+
+    def execute(self):
+        if self.db.fail:
+            raise RuntimeError(f"RPC failed ({MARKER})")
+
+        args = self.args
+        user_id = args["p_user_id"]
+        plan = self.db.plans.get(user_id, "free")
+        storage_limit = 50 if plan == "premium" else 5
+
+        count = sum(row["user_id"] == user_id for row in self.db.rows)
+        if count >= storage_limit:
+            return SimpleNamespace(
+                data={"created": False, "limit": storage_limit}
+            )
+
+        row = {
+            "id": str(uuid.uuid4()),
+            "created_at": self.db.next_timestamp(),
+            "user_id": user_id,
+            "file_type": args["p_file_type"],
+            "page_count": args["p_page_count"],
+            "resume_text": args["p_resume_text"],
+            "status": "extracted",
+        }
+        self.db.rows.append(row)
+        return SimpleNamespace(
+            data={"created": True, "id": row["id"], "limit": storage_limit}
+        )
 
 
 class ReadableFakeDB:
     def __init__(self, fail=False):
-        self.rows, self.queries, self.fail, self._tick = [], [], fail, 0
+        self.rows = []
+        self.queries = []
+        self.fail = fail
+        self._tick = 0
+        self.plans = {}
 
     def next_timestamp(self):
         self._tick += 1
-        return (datetime(2026, 12, 13, tzinfo=timezone.utc) + timedelta(minutes=self._tick)).isoformat()
+        return (
+            datetime(2026, 12, 13, tzinfo=timezone.utc)
+            + timedelta(minutes=self._tick)
+        ).isoformat()
 
     def table(self, name):
-        assert name == "resume_runs"
-        return Query(self)
+        assert name in {"resume_runs", "profiles"}
+        return Query(self, name)
+
+    def rpc(self, name, args):
+        assert name == "create_resume_run_with_limit"
+        return RPC(self, args)
 
     @property
     def reads(self):
-        return [q for q in self.queries if q.new_row is None]
-
+        return [
+            query for query in self.queries
+            if query.operation == "select"
+        ]
 
 def upload(client, who, data=GOOD_PDF):
     response = post(client, data, headers=who)
@@ -275,7 +363,7 @@ def test_upload_route_still_wins_over_the_read_route(setup):
 def test_only_get_is_allowed_on_a_resume(setup):
     client, _ = setup
     run_id = upload(client, A)
-    for method in ("put", "patch", "delete", "post"):
+    for method in ("put", "patch", "post"):
         assert getattr(client, method)(f"{LIST_URL}/{run_id}", headers=A).status_code == 405
 
 
@@ -299,3 +387,50 @@ def test_reading_text_never_writes_it_to_the_logs(setup, caplog):
         assert MARKER in client.get(f"{LIST_URL}/{run_id}?include_text=true", headers=A).json()["text"]
         client.get(LIST_URL, headers=A)
     assert MARKER not in caplog.text
+
+def test_delete_resume_succeeds_for_owner(setup):
+    client, db = setup
+    run_id = upload(client, A)
+
+    response = client.delete(f"{LIST_URL}/{run_id}", headers=A)
+
+    assert response.status_code == 204
+    assert response.content == b""
+    assert response.headers["cache-control"] == "private, no-store"
+    assert all(row["id"] != run_id for row in db.rows)
+
+
+def test_user_cannot_delete_another_users_resume(setup):
+    client, db = setup
+    run_id = upload(client, A)
+
+    response = client.delete(f"{LIST_URL}/{run_id}", headers=B)
+
+    assert response.status_code == 404
+    assert any(row["id"] == run_id for row in db.rows)
+
+
+def test_delete_resume_frees_storage_slot(setup):
+    client, db = setup
+
+    ids = [upload(client, A) for _ in range(5)]
+
+    blocked = post(client, GOOD_PDF, headers=A)
+    assert blocked.status_code == 409
+
+    deleted = client.delete(f"{LIST_URL}/{ids[0]}", headers=A)
+    assert deleted.status_code == 204
+
+    accepted = post(client, GOOD_PDF, headers=A)
+    assert accepted.status_code == 201
+
+
+def test_premium_plan_allows_fifty_resumes(setup):
+    client, db = setup
+    db.plans["user-a"] = "premium"
+
+    ids = [upload(client, A) for _ in range(50)]
+
+    assert len(ids) == 50
+    blocked = post(client, GOOD_PDF, headers=A)
+    assert blocked.status_code == 409

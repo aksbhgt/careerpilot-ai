@@ -33,27 +33,87 @@ def fake_login(x_test_user: Annotated[str, Header()] = "user-a") -> CurrentUser:
 
 
 class FakeDB:
-    """Stands in for the Supabase client: table(name).insert(row).execute()."""
+    """Minimal Supabase fake supporting profile reads and atomic resume creation."""
 
     def __init__(self, fail=False):
-        self.rows, self.fail, self.calls = [], fail, 0
+        self.rows = []
+        self.fail = fail
+        self.calls = 0
+        self.plans = {}
+        self._table = None
+        self._filters = []
+        self._columns = None
+        self._rpc_args = None
 
     def table(self, name):
-        assert name == "resume_runs"
+        self._table = name
+        self._filters = []
+        self._columns = None
+        self._rpc_args = None
         return self
 
-    def insert(self, row):
+    def select(self, columns):
+        self._columns = columns.split(",")
+        return self
+
+    def eq(self, column, value):
+        self._filters.append((column, value))
+        return self
+
+    def limit(self, n):
+        return self
+
+    def rpc(self, name, args):
+        assert name == "create_resume_run_with_limit"
+        self._rpc_args = args
         self.calls += 1
-        self._row = dict(row)
         return self
 
     def execute(self):
         if self.fail:
-            raise RuntimeError(f"insert failed, failing row contains ({MARKER})")
-        self._row["id"] = f"run-{len(self.rows) + 1}"
-        self.rows.append(self._row)
-        return SimpleNamespace(data=[self._row])
+            raise RuntimeError(f"database failure ({MARKER})")
 
+        if self._rpc_args is not None:
+            args = self._rpc_args
+            user_id = args["p_user_id"]
+            plan = self.plans.get(user_id, "free")
+            storage_limit = 50 if plan == "premium" else 5
+            count = sum(row["user_id"] == user_id for row in self.rows)
+
+            if count >= storage_limit:
+                return SimpleNamespace(
+                    data={"created": False, "limit": storage_limit}
+                )
+
+            run_id = f"run-{len(self.rows) + 1}"
+            row = {
+                "id": run_id,
+                "user_id": user_id,
+                "file_type": args["p_file_type"],
+                "page_count": args["p_page_count"],
+                "resume_text": args["p_resume_text"],
+                "status": "extracted",
+            }
+            self.rows.append(row)
+            return SimpleNamespace(
+                data={"created": True, "id": run_id, "limit": storage_limit}
+            )
+
+        if self._table == "profiles":
+            user_id = dict(self._filters).get("id")
+            plan = self.plans.get(user_id)
+            return SimpleNamespace(data=[{"plan": plan}] if plan else [])
+
+        if self._table == "resume_runs":
+            rows = [
+                row for row in self.rows
+                if all(row.get(key) == value for key, value in self._filters)
+            ]
+            if self._columns:
+                rows = [{key: row[key] for key in self._columns} for row in rows]
+            return SimpleNamespace(data=rows)
+
+        raise AssertionError(f"Unexpected table: {self._table}")
 
 @pytest.fixture
 def make_client(monkeypatch):
