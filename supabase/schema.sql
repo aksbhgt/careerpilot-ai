@@ -11,9 +11,12 @@ create table public.profiles (
 create table public.resume_runs (
   id            uuid primary key default gen_random_uuid(),
   user_id       uuid not null references auth.users(id) on delete cascade,
-  target_role   text not null,
+  target_role   text,
   resume_text   text not null,
-  content_hash  text not null,                       -- sha256 of text+role, for caching
+  content_hash  text,                                -- sha256 of text+role, added during analysis
+  file_type     text check (file_type in ('pdf', 'docx')),
+  page_count    integer,
+  status        text not null default 'extracted',
   ats_score     int check (ats_score between 0 and 100),
   analysis      jsonb,
   improved      jsonb,

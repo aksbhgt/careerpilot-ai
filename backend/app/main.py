@@ -1,9 +1,11 @@
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.errors import register_error_handlers
-from app.routers import account, health
+from app.routers import account, health, resume
+from app.upload_limit import UploadSizeLimitMiddleware
 
 
 def create_app() -> FastAPI:
@@ -17,18 +19,28 @@ def create_app() -> FastAPI:
         openapi_url=None if settings.is_production else "/openapi.json",
     )
 
+    # Add upload middleware first so CORS wraps it.
+    app.add_middleware(
+        UploadSizeLimitMiddleware,
+        max_file_bytes=settings.max_upload_bytes,
+    )
+
+    # CORS must be outermost to add headers to middleware error responses.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.frontend_origin],
-        allow_credentials=False,  # we use a bearer token header, not cookies
+        allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
         max_age=600,
     )
 
     register_error_handlers(app)
+
     app.include_router(health.router)
     app.include_router(account.router)
+    app.include_router(resume.router)
+
     return app
 
 
