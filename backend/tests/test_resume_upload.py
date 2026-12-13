@@ -184,10 +184,11 @@ def test_each_user_owns_only_their_own_uploads(make_client):
     assert [(r["user_id"], r["file_type"]) for r in db.rows] == [("user-a", "pdf"), ("user-b", "docx")]
 
 
-def test_there_is_no_endpoint_that_returns_stored_text(make_client):
+def test_there_is_no_endpoint_that_returns_stored_text_by_default(make_client):
+    # GET /api/resume and GET /api/resume/{uuid} exist since 4.2.
     client, _ = make_client()
     post(client, GOOD_PDF)
-    for path in ("/api/resume/run-1", "/api/resume", "/api/resume/run-1/text"):
+    for path in ("/api/resume/run-1", "/api/resume/run-1/text"):
         assert client.get(path, headers=AUTH).status_code in {404, 405}
 
 
