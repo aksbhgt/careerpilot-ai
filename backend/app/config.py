@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     # Gemini (optional until Phase 5)
     gemini_api_key: str = ""
     gemini_model: str = ""
+    ai_timeout_s: float = Field(default=25.0, ge=5, le=60)
+    ai_max_concurrency: int = Field(default=2, ge=1, le=8)
 
     # CORS and uploads
     frontend_origin: str = "http://localhost:5173"
