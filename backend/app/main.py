@@ -2,9 +2,10 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.cache_control import NoStoreMiddleware
 from app.config import get_settings
 from app.errors import register_error_handlers
-from app.routers import account, health, resume
+from app.routers import account, health, interview, resume
 from app.upload_limit import UploadSizeLimitMiddleware
 
 
@@ -25,6 +26,9 @@ def create_app() -> FastAPI:
         max_file_bytes=settings.max_upload_bytes,
     )
 
+    # Private interview data must never be cached, errors included.
+    app.add_middleware(NoStoreMiddleware)
+
     # CORS must be outermost to add headers to middleware error responses.
     app.add_middleware(
         CORSMiddleware,
@@ -40,6 +44,7 @@ def create_app() -> FastAPI:
     app.include_router(health.router)
     app.include_router(account.router)
     app.include_router(resume.router)
+    app.include_router(interview.router)
 
     return app
 

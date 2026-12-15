@@ -1,0 +1,536 @@
+import logging
+import threading
+import uuid
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.ai.client import AiError
+from app.ai.deps import get_ai_client
+from app.ai.schemas import GeneratedQuestion
+from app.db import get_db
+from app.main import app
+from tests.conftest import TEST_USER_ID
+
+USER_A = TEST_USER_ID
+USER_B = "11111111-2222-4333-8444-555555555555"
+ROLE_MARK = "ROLE-MARKER-4410"
+RESUME_MARK = "RESUME-MARKER-8802"
+ANSWER_MARK = "ANSWER-MARKER-3317"
+SECRET_HINT = "SECRET-HINT-6641"
+
+
+# ---------- fakes ----------
+
+class Query:
+    def __init__(self, db, table):
+        self.db, self.table_name = db, table
+        self.cols = None
+        self.filters = []
+        self.order_by = None
+        self.max_rows = None
+        self.new_row = None
+
+    def select(self, cols="*"):
+        self.cols = None if cols == "*" else cols.split(",")
+        return self
+
+    def eq(self, col, value):
+        self.filters.append((col, value))
+        return self
+
+    def order(self, col, desc=False):
+        self.order_by = (col, desc)
+        return self
+
+    def limit(self, n):
+        self.max_rows = n
+        return self
+
+    def insert(self, row):
+        self.new_row = row
+        return self
+
+    def execute(self):
+        db = self.db
+        if db.fail_table == self.table_name:
+            raise RuntimeError("secret database internals")
+        rows = db.tables.setdefault(self.table_name, [])
+        if self.new_row is not None:
+            row = {
+                "id": str(uuid.uuid4()), "status": "in_progress", "mode": "practice",
+                "overall_score": None, "completed_at": None, "transcript": None,
+                "created_at": datetime.now(timezone.utc).isoformat(), **self.new_row,
+            }
+            rows.append(row)
+            return SimpleNamespace(data=[dict(row)])
+        found = [r for r in rows if all(r.get(c) == v for c, v in self.filters)]
+        if self.order_by:
+            found.sort(key=lambda r: r[self.order_by[0]], reverse=self.order_by[1])
+        if self.max_rows is not None:
+            found = found[: self.max_rows]
+        if self.cols:  # honour the column list, like the real database
+            found = [{c: r.get(c) for c in self.cols} for r in found]
+        return SimpleNamespace(data=[dict(r) for r in found])
+
+
+class FakeDb:
+    def __init__(self):
+        self.tables = {}
+        self.usage = []  # (id, user_id, kind)
+        self.next_usage = 1
+        self.lock = threading.Lock()
+        self.fail_table = None
+        self.fail_rpc = False
+
+    def table(self, name):
+        return Query(self, name)
+
+    def plan(self, user_id, plan):
+        self.tables.setdefault("profiles", []).append({"id": user_id, "plan": plan})
+
+    def resume(self, user_id, text=RESUME_MARK):
+        rid = str(uuid.uuid4())
+        self.tables.setdefault("resume_runs", []).append(
+            {"id": rid, "user_id": user_id, "resume_text": text, "file_type": "pdf",
+             "page_count": 1, "status": "extracted", "created_at": "2026-01-01T00:00:00+00:00"})
+        return rid
+
+    def sessions(self, user_id=None):
+        rows = self.tables.get("interview_sessions", [])
+        return [r for r in rows if user_id is None or r["user_id"] == user_id]
+
+    def used(self, user_id, kind="interview_generate"):
+        return sum(1 for u in self.usage if u[1] == user_id and u[2] == kind)
+
+    def seed_session(self, user_id, **over):
+        row = {
+            "id": str(uuid.uuid4()), "user_id": user_id, "target_role": "Data Analyst",
+            "level": "fresher", "focus": "mixed", "status": "in_progress", "mode": "practice",
+            "question_count": 2, "overall_score": None, "resume_id": None, "completed_at": None,
+            "created_at": datetime.now(timezone.utc).isoformat(), "transcript": None,
+            "questions": [
+                {"text": "What is SQL?", "category": "technical", "difficulty": "easy", "hint": SECRET_HINT},
+                {"text": "Why this role?", "category": "hr", "difficulty": "easy", "hint": SECRET_HINT},
+            ],
+        }
+        row.update(over)
+        self.tables.setdefault("interview_sessions", []).append(row)
+        return row
+
+    def rpc(self, name, params):
+        db = self
+
+        class Call:
+            def execute(_self):
+                if db.fail_rpc:
+                    raise RuntimeError("secret rpc internals")
+                with db.lock:
+                    if name == "create_interview_session_with_limit":
+                        owner = params["p_user_id"]
+                        plan = next((p["plan"] for p in db.tables.get("profiles", []) if p["id"] == owner), "free")
+                        limit = 100 if plan == "premium" else 20
+                        rows = db.tables.setdefault("interview_sessions", [])
+                        if len([r for r in rows if r["user_id"] == owner]) >= limit:
+                            return SimpleNamespace(data={"created": False, "limit": limit})
+                        row = {
+                            "id": str(uuid.uuid4()), "user_id": owner, "target_role": params["p_target_role"],
+                            "level": params["p_level"], "focus": params["p_focus"], "status": "in_progress",
+                            "mode": "practice", "question_count": params["p_question_count"],
+                            "overall_score": None, "resume_id": params["p_resume_id"], "completed_at": None,
+                            "created_at": datetime.now(timezone.utc).isoformat(), "transcript": None,
+                            "questions": params["p_questions"],
+                        }
+                        rows.append(row)
+                        summary = {k: row[k] for k in (
+                            "id", "target_role", "level", "focus", "status", "question_count",
+                            "overall_score", "resume_id", "created_at", "completed_at")}
+                        return SimpleNamespace(data={"created": True, "limit": limit, "row": summary})
+                    if name == "reserve_ai_usage":
+                        used = db.used(params["p_user_id"], params["p_kind"])
+                        if used >= params["p_limit"]:
+                            return SimpleNamespace(data={"reserved": False, "limit": params["p_limit"],
+                                                         "used": used, "resets_at": "2026-12-15T00:00:00+05:30"})
+                        rid = db.next_usage
+                        db.next_usage += 1
+                        db.usage.append((rid, params["p_user_id"], params["p_kind"]))
+                        return SimpleNamespace(data={"reserved": True, "id": rid, "limit": params["p_limit"],
+                                                     "used": used + 1, "resets_at": "2026-12-15T00:00:00+05:30"})
+                    before = len(db.usage)
+                    db.usage = [u for u in db.usage if not (u[0] == params["p_id"] and u[1] == params["p_user_id"])]
+                    return SimpleNamespace(data=len(db.usage) < before)
+
+        return Call()
+
+
+class FakeAi:
+    """Stands in for the provider-neutral client. Records what it was asked."""
+
+    def __init__(self):
+        self.calls = []
+        self.error = None
+        self.delay = 0.0
+
+    def generate_json(self, *, system, user, schema, parse, temperature, max_output_tokens):
+        self.calls.append({"system": system, "user": user})
+        if self.delay:
+            threading.Event().wait(self.delay)
+        if self.error:
+            raise self.error
+        count = int(user.split("exactly ")[1].split(" ")[0])
+        return parse({"questions": [
+            {"text": f"Question {i}?", "category": "technical" if i % 2 else "hr",
+             "difficulty": "easy", "hint": SECRET_HINT} for i in range(count)]})
+
+
+@pytest.fixture
+def env():
+    db, ai = FakeDb(), FakeAi()
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_ai_client] = lambda: ai
+    yield SimpleNamespace(db=db, ai=ai)
+    app.dependency_overrides.pop(get_db, None)
+    app.dependency_overrides.pop(get_ai_client, None)
+
+
+@pytest.fixture
+def api(make_token):
+    def call(method, path, user=USER_A, json=None):
+        headers = {"Authorization": f"Bearer {make_token(sub=user)}"} if user else {}
+        return TestClient(app).request(method, path, json=json, headers=headers)
+    return call
+
+
+def create(api, user=USER_A, **body):
+    body.setdefault("role", "Data Analyst")
+    return api("POST", "/api/interview/sessions", user, body)
+
+
+# ---------- authentication ----------
+
+@pytest.mark.parametrize("method,path", [
+    ("POST", "/api/interview/sessions"),
+    ("GET", "/api/interview/sessions"),
+    ("GET", f"/api/interview/sessions/{uuid.uuid4()}"),
+])
+def test_every_endpoint_requires_authentication(env, api, method, path):
+    response = api(method, path, user=None, json={"role": "Analyst"} if method == "POST" else None)
+    assert response.status_code == 401
+    assert env.ai.calls == [] and env.db.usage == []
+
+
+# ---------- validation ----------
+
+@pytest.mark.parametrize("body", [
+    {}, {"role": ""}, {"role": "a"}, {"role": "   "}, {"role": "​​​"},
+    {"role": "x" * 101}, {"role": 5},
+    {"role": "Analyst", "level": "senior"}, {"role": "Analyst", "focus": "poetry"},
+    {"role": "Analyst", "count": 4}, {"role": "Analyst", "count": 11},
+    {"role": "Analyst", "count": "many"}, {"role": "Analyst", "count": None},
+    {"role": "Analyst", "resume_id": "not-a-uuid"},
+])
+def test_invalid_input_is_rejected_before_any_cost(env, api, body):
+    response = api("POST", "/api/interview/sessions", USER_A, body)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+    assert env.ai.calls == [] and env.db.usage == [] and env.db.sessions() == []
+
+
+def test_validation_errors_never_echo_submitted_values(env, api):
+    response = api("POST", "/api/interview/sessions", USER_A, {"role": "x", "count": ROLE_MARK})
+    assert ROLE_MARK not in response.text
+
+
+@pytest.mark.parametrize("path", ["/api/interview/sessions?limit=0", "/api/interview/sessions?limit=101"])
+def test_list_limit_is_bounded(env, api, path):
+    assert api("GET", path).status_code == 422
+
+
+# ---------- create ----------
+
+def test_create_returns_a_summary_without_hints_or_user_id(env, api):
+    response = create(api, level="intern", focus="technical", count=6)
+    assert response.status_code == 201
+    body = response.json()
+    assert body["role"] == "Data Analyst" and body["level"] == "intern"
+    assert body["focus"] == "technical" and body["question_count"] == 6
+    assert body["status"] == "in_progress" and body["resume_id"] is None
+    assert "user_id" not in body and "questions" not in body
+    assert SECRET_HINT not in response.text
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_stored_row_belongs_to_the_token_user_even_if_the_body_claims_another(env, api):
+    create(api, user_id=USER_B, count=5)
+    (row,) = env.db.sessions()
+    assert row["user_id"] == USER_A
+    assert len(row["questions"]) == 5
+    assert row["questions"][0]["hint"] == SECRET_HINT  # stored for later feedback
+
+
+def test_role_is_cleaned_before_it_is_stored_and_sent(env, api):
+    create(api, role="  Data​ Analyst\x00 ")
+    assert env.db.sessions()[0]["target_role"] == "Data Analyst"
+    assert "Data Analyst" in env.ai.calls[0]["user"]
+
+
+def test_ai_is_asked_for_the_requested_shape(env, api):
+    create(api, level="junior", focus="hr", count=7)
+    prompt = env.ai.calls[0]["user"]
+    assert "exactly 7 questions" in prompt and "junior" in prompt and "hr" in prompt
+
+
+def test_default_options(env, api):
+    body = create(api).json()
+    assert (body["level"], body["focus"], body["question_count"]) == ("fresher", "mixed", 8)
+
+
+def test_create_reserves_exactly_one_generation_unit(env, api):
+    create(api)
+    assert env.db.used(USER_A) == 1
+
+
+# ---------- resume ownership ----------
+
+def test_own_resume_is_used_and_linked(env, api):
+    rid = env.db.resume(USER_A)
+    response = create(api, resume_id=rid)
+    assert response.status_code == 201 and response.json()["resume_id"] == rid
+    assert RESUME_MARK in env.ai.calls[0]["user"]
+    assert RESUME_MARK not in response.text
+
+
+def test_another_users_resume_looks_exactly_like_a_missing_one(env, api):
+    theirs = env.db.resume(USER_B)
+    other = create(api, resume_id=theirs)
+    missing = create(api, resume_id=str(uuid.uuid4()))
+    assert other.status_code == missing.status_code == 404
+    assert other.json() == missing.json()
+    assert env.ai.calls == [] and env.db.usage == [] and env.db.sessions() == []
+
+
+# ---------- limits ----------
+
+def test_session_cap_stops_the_request_before_any_cost(env, api):
+    for _ in range(20):
+        env.db.seed_session(USER_A)
+    response = create(api)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "interview_limit_reached"
+    assert "20" in response.json()["error"]["message"]
+    assert env.ai.calls == [] and env.db.usage == []
+
+
+def test_other_users_sessions_do_not_count_toward_my_cap(env, api):
+    for _ in range(20):
+        env.db.seed_session(USER_B)
+    assert create(api).status_code == 201
+
+
+def test_premium_cap_is_higher(env, api):
+    env.db.plan(USER_A, "premium")
+    for _ in range(21):
+        env.db.seed_session(USER_A)
+    assert create(api).status_code == 201
+
+
+def test_free_daily_generation_limit(env, api):
+    for _ in range(5):
+        assert create(api).status_code == 201
+    response = create(api)
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "daily_limit_reached"
+    assert len(env.ai.calls) == 5 and len(env.db.sessions()) == 5
+
+
+def test_premium_daily_generation_limit(env, api):
+    env.db.plan(USER_A, "premium")
+    assert all(create(api).status_code == 201 for _ in range(10))
+    assert create(api).status_code == 429
+
+
+def test_daily_limits_are_per_user(env, api):
+    for _ in range(5):
+        create(api)
+    assert create(api, user=USER_B).status_code == 201
+
+
+def test_parallel_creates_never_exceed_the_daily_limit(env, api):
+    env.ai.delay = 0.05
+    codes = []
+
+    def go():
+        codes.append(create(api).status_code)
+
+    threads = [threading.Thread(target=go) for _ in range(14)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert codes.count(201) == 5 and codes.count(429) == 9
+    assert len(env.db.sessions()) == 5 and env.db.used(USER_A) == 5
+
+
+# ---------- error handling ----------
+
+@pytest.mark.parametrize("code,status", [
+    ("ai_unavailable", 503), ("ai_rate_limited", 503), ("ai_busy", 503), ("ai_bad_output", 502)])
+def test_ai_failures_map_to_safe_errors_and_cost_nothing(env, api, code, status):
+    env.ai.error = AiError(code, "http_500 secret details")
+    response = create(api)
+    assert response.status_code == status and response.json()["error"]["code"] == code
+    assert "secret" not in response.text
+    assert env.db.sessions() == [] and env.db.used(USER_A) == 0
+
+
+def test_database_failure_on_save_returns_the_quota(env, api):
+    original_rpc = env.db.rpc
+
+    def failing_rpc(name, params):
+        if name == "create_interview_session_with_limit":
+            class Boom:
+                def execute(_self):
+                    raise RuntimeError("secret database internals")
+            return Boom()
+        return original_rpc(name, params)
+
+    env.db.rpc = failing_rpc
+    response = create(api)
+    assert response.status_code == 503 and response.json()["error"]["code"] == "database_error"
+    assert "secret" not in response.text
+    assert env.db.used(USER_A) == 0 and env.db.sessions() == []
+
+
+def test_usage_database_failure_makes_no_ai_call(env, api):
+    env.db.fail_rpc = True
+    response = create(api)
+    assert response.status_code == 503 and "secret" not in response.text
+    assert env.ai.calls == []
+
+
+def test_database_failure_before_generation_makes_no_ai_call(env, api):
+    env.db.fail_table = "profiles"
+    response = create(api)
+    assert response.status_code == 503 and "secret" not in response.text
+    assert env.ai.calls == [] and env.db.usage == []
+
+
+def test_without_a_connected_provider_the_app_degrades_safely(env, api):
+    app.dependency_overrides.pop(get_ai_client)
+    get_ai_client.cache_clear()
+    response = create(api)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "ai_unavailable"
+    assert env.db.sessions() == [] and env.db.used(USER_A) == 0
+    get_ai_client.cache_clear()
+
+
+# ---------- list ----------
+
+def test_list_is_empty_for_a_new_user(env, api):
+    response = api("GET", "/api/interview/sessions")
+    assert response.status_code == 200 and response.json() == {"items": []}
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_list_shows_only_my_sessions_newest_first_without_questions(env, api):
+    env.db.seed_session(USER_A, target_role="Old", created_at="2026-01-01T00:00:00+00:00")
+    env.db.seed_session(USER_A, target_role="New", created_at="2026-02-01T00:00:00+00:00")
+    env.db.seed_session(USER_B, target_role="Theirs")
+    items = api("GET", "/api/interview/sessions").json()["items"]
+    assert [i["role"] for i in items] == ["New", "Old"]
+    assert all("questions" not in i and "user_id" not in i for i in items)
+    assert "Theirs" not in str(items) and SECRET_HINT not in str(items)
+
+
+def test_list_respects_limit(env, api):
+    for _ in range(4):
+        env.db.seed_session(USER_A)
+    assert len(api("GET", "/api/interview/sessions?limit=2").json()["items"]) == 2
+
+
+def test_list_database_error_is_generic(env, api):
+    env.db.fail_table = "interview_sessions"
+    response = api("GET", "/api/interview/sessions")
+    assert response.status_code == 503 and "secret" not in response.text
+
+
+# ---------- read one ----------
+
+def test_read_returns_questions_without_hints_before_answering(env, api):
+    row = env.db.seed_session(USER_A)
+    response = api("GET", f"/api/interview/sessions/{row['id']}")
+    body = response.json()
+    assert response.status_code == 200 and body["answers"] == []
+    assert [q["text"] for q in body["questions"]] == ["What is SQL?", "Why this role?"]
+    assert all(q["hint"] is None for q in body["questions"])
+    assert SECRET_HINT not in response.text and "user_id" not in body
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_hint_and_feedback_appear_only_for_answered_questions(env, api):
+    row = env.db.seed_session(USER_A, transcript={"answers": {"0": {
+        "answer": ANSWER_MARK, "answered_at": "2026-01-01T00:00:00+00:00",
+        "evaluation": {"score": 6, "strengths": ["Clear"], "gaps": ["Add example"],
+                       "improved_answer": "Better.", "honesty_note": ""}}}})
+    body = api("GET", f"/api/interview/sessions/{row['id']}").json()
+    assert body["questions"][0]["hint"] == SECRET_HINT and body["questions"][1]["hint"] is None
+    assert body["answers"][0]["index"] == 0 and body["answers"][0]["evaluation"]["score"] == 6
+
+
+def test_malformed_stored_data_never_causes_a_500(env, api):
+    row = env.db.seed_session(USER_A, transcript={"answers": {"x": 1, "0": {"answer": 5}, "1": "bad"}},
+                              questions=[{"text": "ok?", "category": "hr", "difficulty": "easy"}, "junk", None])
+    response = api("GET", f"/api/interview/sessions/{row['id']}")
+    assert response.status_code == 200
+    assert len(response.json()["questions"]) == 1 and response.json()["answers"] == []
+
+
+@pytest.mark.parametrize("transcript", [None, [], "text", {"answers": []}, {"answers": None}])
+def test_odd_transcripts_read_as_no_answers(env, api, transcript):
+    row = env.db.seed_session(USER_A, transcript=transcript)
+    assert api("GET", f"/api/interview/sessions/{row['id']}").json()["answers"] == []
+
+
+def test_another_users_session_looks_exactly_like_a_missing_one(env, api):
+    theirs = env.db.seed_session(USER_B)
+    other = api("GET", f"/api/interview/sessions/{theirs['id']}")
+    missing = api("GET", f"/api/interview/sessions/{uuid.uuid4()}")
+    assert other.status_code == missing.status_code == 404
+    assert other.json() == missing.json()
+    assert SECRET_HINT not in other.text
+
+
+def test_non_uuid_session_ids_do_not_match(env, api):
+    assert api("GET", "/api/interview/sessions/not-a-uuid").status_code == 404
+
+
+def test_read_database_error_is_generic(env, api):
+    env.db.fail_table = "interview_sessions"
+    response = api("GET", f"/api/interview/sessions/{uuid.uuid4()}")
+    assert response.status_code == 503 and "secret" not in response.text
+
+
+# ---------- isolation and privacy ----------
+
+def test_two_users_never_see_each_other(env, api):
+    a = create(api, user=USER_A, role=f"{ROLE_MARK} A").json()["id"]
+    b = create(api, user=USER_B, role="Other role").json()["id"]
+    assert [i["id"] for i in api("GET", "/api/interview/sessions", USER_A).json()["items"]] == [a]
+    assert [i["id"] for i in api("GET", "/api/interview/sessions", USER_B).json()["items"]] == [b]
+    assert api("GET", f"/api/interview/sessions/{a}", USER_B).status_code == 404
+    assert api("GET", f"/api/interview/sessions/{b}", USER_A).status_code == 404
+
+
+def test_nothing_sensitive_is_logged(env, api, caplog):
+    caplog.set_level(logging.DEBUG)
+    rid = env.db.resume(USER_A)
+    created = create(api, role=f"{ROLE_MARK} Analyst", resume_id=rid)
+    api("GET", f"/api/interview/sessions/{created.json()['id']}")
+    api("GET", "/api/interview/sessions")
+    env.ai.error = AiError("ai_unavailable", "x")
+    create(api, role=f"{ROLE_MARK} again")
+    for secret in (ROLE_MARK, RESUME_MARK, SECRET_HINT):
+        assert secret not in caplog.text

@@ -5,6 +5,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.cache_control import no_store_headers
+
 logger = logging.getLogger("careerpilot")
 
 # Every error the API returns has this shape:
@@ -76,6 +78,11 @@ def register_error_handlers(app: FastAPI) -> None:
     async def handle_unexpected_error(request: Request, exc: Exception):
         # Full traceback goes to the server log only, never to the client.
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        # Starlette answers unexpected errors from outside the middleware stack,
+        # so the no-store header has to be added here too.
         return error_response(
-            500, "internal_error", "Something went wrong. Please try again."
+            500,
+            "internal_error",
+            "Something went wrong. Please try again.",
+            headers=no_store_headers(request.url.path),
         )
