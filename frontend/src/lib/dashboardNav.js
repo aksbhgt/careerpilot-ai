@@ -21,9 +21,10 @@ export const dashboardNav = [
     label: 'Interview prep',
     icon: 'M4 5h16v11H9l-5 4z',
     card: true,
+    ready: true,
     title: 'Practice for your interview',
     description:
-      'Get questions and suggested answers for your target role, then try a text mock interview.',
+      'Review saved sessions and answers. AI-generated questions and evaluations are currently unavailable.',
   },
   {
     to: '/dashboard/account',
@@ -32,6 +33,6 @@ export const dashboardNav = [
     card: true,
     ready: true,
     title: 'Your account',
-    description: 'See your account details, or delete your account and everything stored with it.',
+    description: 'View your account details, update your profile, or delete your account and its data.',
   },
 ]

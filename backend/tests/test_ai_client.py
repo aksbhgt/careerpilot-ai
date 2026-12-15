@@ -7,6 +7,7 @@ import pytest
 
 from app.ai import client as client_module
 from app.ai.client import AiClient, AiError, bad_output
+from app.ai.deps import get_ai_client
 from app.ai.interview import evaluate_answer, generate_questions
 from app.ai.schemas import EVALUATION_SCHEMA, QUESTIONS_SCHEMA
 
@@ -242,6 +243,16 @@ def test_unconfigured_or_unsafe_settings_make_no_request(kwargs):
         gen(client, 1)
     assert (caught.value.code, caught.value.reason) == ("ai_unavailable", "not_configured")
     assert rec.requests == []
+
+
+def test_default_dependency_fails_safely_without_a_provider():
+    with pytest.raises(AiError) as caught:
+        gen(get_ai_client(), 1)
+
+    assert (caught.value.code, caught.value.reason) == (
+        "ai_unavailable",
+        "not_configured",
+    )
 
 
 def test_concurrency_is_capped_and_waiting_requests_get_ai_busy(monkeypatch):

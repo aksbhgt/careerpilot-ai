@@ -1,19 +1,17 @@
 import { Link, useOutletContext } from 'react-router-dom'
 import AccountPanel from '../../components/dashboard/AccountPanel'
 import NavIcon from '../../components/dashboard/NavIcon'
-import { useAuth } from '../../hooks/useAuth'
 import { dashboardNav } from '../../lib/dashboardNav'
 
 export default function Overview() {
   const meState = useOutletContext()
-  const { user } = useAuth()
-  const firstName = user?.user_metadata?.full_name?.trim().split(/\s+/)[0]
 
   return (
     <>
-      <h1 className="text-3xl sm:text-4xl">{firstName ? `Welcome, ${firstName}` : 'Welcome'}</h1>
+      <h1 className="text-3xl sm:text-4xl">Welcome</h1>
       <p className="mt-3 max-w-prose text-lg text-ink-soft">
-        Your account is ready. You can upload and manage resumes now. The other tools are still being built.
+        Manage your resumes, review saved interview sessions, and update your account. AI-generated interview
+        questions and evaluations are currently unavailable.
       </p>
 
       <div className="mt-8">

@@ -9,8 +9,6 @@ os.environ.update(
         "APP_ENV": "test",
         "SUPABASE_URL": "https://test-project.supabase.co",
         "SUPABASE_SECRET_KEY": "sb_secret_fake_for_tests",
-        "GEMINI_API_KEY": "",
-        "GEMINI_MODEL": "",
         "FRONTEND_ORIGIN": "http://localhost:5173",
         "MAX_UPLOAD_MB": "2",
     }

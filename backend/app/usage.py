@@ -2,7 +2,7 @@
 
 Flow for any AI call:
     with reserved(db, user.id, KIND_GENERATE):
-        result = call_gemini(...)
+        result = call_ai(...)
 
 The reservation happens BEFORE the call, inside one SQL function that holds a
 per-user lock, so parallel requests cannot exceed the limit. If the call

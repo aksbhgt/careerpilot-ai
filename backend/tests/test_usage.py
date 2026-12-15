@@ -156,7 +156,7 @@ def test_plan_is_read_from_the_database_not_the_request(db):
 def test_reservation_is_released_when_the_ai_call_fails(db):
     with pytest.raises(RuntimeError):
         with reserved(db, "u1", KIND_GENERATE):
-            raise RuntimeError("gemini failed")
+            raise RuntimeError("AI provider failed")
     assert db.count("u1", KIND_GENERATE) == 0
 
 

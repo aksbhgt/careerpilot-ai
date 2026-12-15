@@ -15,7 +15,7 @@ const promises = [
   },
   {
     title: 'Shared only to get your results',
-    text: "To analyze your resume, we send its text to Google's Gemini AI. We don't sell your data or share it with employers.",
+    text: "When AI analysis is available, your resume text is processed to provide results. We don't sell your data or share it with employers.",
   },
 ]
 

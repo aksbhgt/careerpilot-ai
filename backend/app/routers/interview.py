@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Query, Response
 from fastapi.concurrency import run_in_threadpool
@@ -9,8 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from app.ai.client import AiClient, AiError
 from app.ai.deps import get_ai_client
-from app.ai.interview import generate_questions
-from app.ai.prompts import MAX_ROLE_CHARS, PromptInputError, clean_text
+from app.ai.interview import evaluate_answer, generate_questions
+from app.ai.prompts import MAX_ANSWER_CHARS, MAX_ROLE_CHARS, PromptInputError, clean_text
 from app.ai.schemas import AnswerEvaluation
 from app.auth import CurrentUserDep
 from app.db import get_db
@@ -19,13 +19,17 @@ from app.interview_store import (
     InterviewStoreError,
     SessionLimitReached,
     count_sessions,
+    claim_answer,
     create_session,
+    finalize_answer,
     get_session,
     list_sessions,
+    release_answer_claim,
     session_limit,
 )
 from app.resume_store import ResumeStoreError, get_resume_plan, get_resume_run
 from app.usage import (
+    KIND_EVALUATE,
     KIND_GENERATE,
     DailyLimitReached,
     UsageStoreError,
@@ -98,6 +102,39 @@ class SessionDetail(SessionSummary):
 
 class SessionList(BaseModel):
     items: list[SessionSummary]
+
+
+class SubmitAnswerRequest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    question_index: int = Field(ge=0)
+    answer: str = Field(min_length=1, max_length=MAX_ANSWER_CHARS)
+
+    @field_validator("answer")
+    @classmethod
+    def _clean_answer(cls, value: str) -> str:
+        value = clean_text(value, MAX_ANSWER_CHARS + 1)
+        if not value:
+            raise ValueError("Answer cannot be empty.")
+        if len(value) > MAX_ANSWER_CHARS:
+            raise ValueError(f"Answer must not exceed {MAX_ANSWER_CHARS} characters.")
+        return value
+
+
+class AnswerSubmissionResponse(BaseModel):
+    index: int
+    answer: str
+    evaluation: AnswerEvaluation
+    status: str
+    answered_count: int
+    question_count: int
+    overall_score: float | None
+
+
+class AnswerSubmissionConflict(Exception):
+    def __init__(self, status: str):
+        self.status = status
+        super().__init__(status)
 
 
 # ---------- helpers ----------
@@ -200,6 +237,62 @@ def _generate_and_store(db, client: AiClient, user_id: str, body: CreateSessionR
         )
 
 
+def _evaluate_and_store(
+    db,
+    client: AiClient,
+    user_id: str,
+    session_id: str,
+    question_index: int,
+    claim_token: str,
+    claim: dict,
+    answer: str,
+):
+    saved = False
+    try:
+        with reserved(db, user_id, KIND_EVALUATE):
+            evaluation = evaluate_answer(
+                client,
+                role=claim["role"],
+                question=claim["question"],
+                answer=answer,
+                hint=claim.get("hint"),
+            )
+            result = finalize_answer(
+                db,
+                user_id,
+                session_id,
+                question_index,
+                claim_token,
+                answer,
+                evaluation.model_dump(),
+            )
+            if result.get("status") != "saved":
+                raise AnswerSubmissionConflict(result.get("status", "conflict"))
+            saved = True
+            return evaluation, result
+    finally:
+        if not saved:
+            release_answer_claim(
+                db, user_id, session_id, question_index, claim_token
+            )
+
+
+def _answer_conflict_problem(status: str) -> AppError:
+    if status == "not_found":
+        return _problem(404, "not_found", "Interview session not found.")
+    if status == "invalid_question":
+        return _problem(422, "invalid_question", "Question index is invalid.")
+    if status == "already_answered":
+        return _problem(409, "already_answered", "This question has already been answered.")
+    if status == "session_closed":
+        return _problem(409, "session_completed", "This interview session is already completed.")
+    if status == "already_submitting":
+        return _problem(409, "answer_in_progress", "An answer for this question is already being evaluated.")
+    if status == "claim_expired":
+        return _problem(409, "answer_claim_expired", "This submission expired. Please submit your answer again.")
+    return _problem(409, "answer_conflict", "This answer could not be submitted. Please try again.")
+
+
 def _session_limit_problem(limit: int):
     return _problem(
         409,
@@ -261,6 +354,78 @@ async def create_interview_session(
     log.info("Interview session created: id=%s", row["id"])
     response.headers["Cache-Control"] = _NO_STORE
     return _summary(row)
+
+
+@router.post(
+    "/sessions/{session_id:uuid}/answers",
+    response_model=AnswerSubmissionResponse,
+)
+async def submit_interview_answer(
+    session_id: UUID,
+    body: SubmitAnswerRequest,
+    user: CurrentUserDep,
+    response: Response,
+    db=Depends(get_db),
+    client: AiClient = Depends(get_ai_client),
+):
+    claim_token = str(uuid4())
+    session_id_text = str(session_id)
+
+    try:
+        claim = await run_in_threadpool(
+            claim_answer,
+            db,
+            user.id,
+            session_id_text,
+            body.question_index,
+            claim_token,
+        )
+    except InterviewStoreError:
+        raise _database_problem("We couldn't submit your answer. Please try again.") from None
+
+    if claim.get("status") == "invalid_session_data":
+        raise _database_problem(
+            "This interview session contains invalid data. Please contact support."
+        )
+
+    if claim.get("status") != "claimed":
+        raise _answer_conflict_problem(claim.get("status", "conflict"))
+
+    try:
+        evaluation, result = await run_in_threadpool(
+            _evaluate_and_store,
+            db,
+            client,
+            user.id,
+            session_id_text,
+            body.question_index,
+            claim_token,
+            claim,
+            body.answer,
+        )
+    except DailyLimitReached as error:
+        raise limit_problem(error) from None
+    except UsageStoreError:
+        raise usage_problem() from None
+    except AiError as error:
+        raise error.to_app_error() from None
+    except PromptInputError:
+        raise _problem(422, "validation_error", "Invalid answer.") from None
+    except InterviewStoreError:
+        raise _database_problem("We couldn't save your evaluation. Please try again.") from None
+    except AnswerSubmissionConflict as error:
+        raise _answer_conflict_problem(error.status) from None
+
+    response.headers["Cache-Control"] = _NO_STORE
+    return AnswerSubmissionResponse(
+        index=body.question_index,
+        answer=body.answer,
+        evaluation=evaluation,
+        status="completed" if result["completed"] else "in_progress",
+        answered_count=result["answered_count"],
+        question_count=result["question_count"],
+        overall_score=result["overall_score"],
+    )
 
 
 @router.get("/sessions", response_model=SessionList)

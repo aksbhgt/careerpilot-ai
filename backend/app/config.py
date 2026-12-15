@@ -18,9 +18,7 @@ class Settings(BaseSettings):
     supabase_url: str
     supabase_secret_key: str
 
-    # Gemini (optional until Phase 5)
-    gemini_api_key: str = ""
-    gemini_model: str = ""
+    # AI provider-neutral request controls
     ai_timeout_s: float = Field(default=25.0, ge=5, le=60)
     ai_max_concurrency: int = Field(default=2, ge=1, le=8)
 

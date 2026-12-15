@@ -1,7 +1,7 @@
 import logging
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -84,6 +84,8 @@ class FakeDb:
         self.lock = threading.Lock()
         self.fail_table = None
         self.fail_rpc = False
+        self.claims = {}
+        self.expire_claim_before_finalize = False
 
     def table(self, name):
         return Query(self, name)
@@ -127,40 +129,212 @@ class FakeDb:
             def execute(_self):
                 if db.fail_rpc:
                     raise RuntimeError("secret rpc internals")
+
                 with db.lock:
                     if name == "create_interview_session_with_limit":
                         owner = params["p_user_id"]
-                        plan = next((p["plan"] for p in db.tables.get("profiles", []) if p["id"] == owner), "free")
+                        plan = next(
+                            (p["plan"] for p in db.tables.get("profiles", []) if p["id"] == owner),
+                            "free",
+                        )
                         limit = 100 if plan == "premium" else 20
                         rows = db.tables.setdefault("interview_sessions", [])
                         if len([r for r in rows if r["user_id"] == owner]) >= limit:
                             return SimpleNamespace(data={"created": False, "limit": limit})
+
                         row = {
-                            "id": str(uuid.uuid4()), "user_id": owner, "target_role": params["p_target_role"],
-                            "level": params["p_level"], "focus": params["p_focus"], "status": "in_progress",
-                            "mode": "practice", "question_count": params["p_question_count"],
-                            "overall_score": None, "resume_id": params["p_resume_id"], "completed_at": None,
-                            "created_at": datetime.now(timezone.utc).isoformat(), "transcript": None,
-                            "questions": params["p_questions"],
+                            "id": str(uuid.uuid4()), "user_id": owner,
+                            "target_role": params["p_target_role"],
+                            "level": params["p_level"], "focus": params["p_focus"],
+                            "status": "in_progress", "mode": "practice",
+                            "question_count": params["p_question_count"],
+                            "overall_score": None, "resume_id": params["p_resume_id"],
+                            "completed_at": None,
+                            "created_at": datetime.now(timezone.utc).isoformat(),
+                            "transcript": None, "questions": params["p_questions"],
                         }
                         rows.append(row)
                         summary = {k: row[k] for k in (
-                            "id", "target_role", "level", "focus", "status", "question_count",
-                            "overall_score", "resume_id", "created_at", "completed_at")}
-                        return SimpleNamespace(data={"created": True, "limit": limit, "row": summary})
+                            "id", "target_role", "level", "focus", "status",
+                            "question_count", "overall_score", "resume_id",
+                            "created_at", "completed_at",
+                        )}
+                        return SimpleNamespace(data={
+                            "created": True, "limit": limit, "row": summary
+                        })
+
                     if name == "reserve_ai_usage":
                         used = db.used(params["p_user_id"], params["p_kind"])
                         if used >= params["p_limit"]:
-                            return SimpleNamespace(data={"reserved": False, "limit": params["p_limit"],
-                                                         "used": used, "resets_at": "2026-12-15T00:00:00+05:30"})
+                            return SimpleNamespace(data={
+                                "reserved": False, "limit": params["p_limit"],
+                                "used": used,
+                                "resets_at": "2026-12-15T00:00:00+05:30",
+                            })
                         rid = db.next_usage
                         db.next_usage += 1
                         db.usage.append((rid, params["p_user_id"], params["p_kind"]))
-                        return SimpleNamespace(data={"reserved": True, "id": rid, "limit": params["p_limit"],
-                                                     "used": used + 1, "resets_at": "2026-12-15T00:00:00+05:30"})
-                    before = len(db.usage)
-                    db.usage = [u for u in db.usage if not (u[0] == params["p_id"] and u[1] == params["p_user_id"])]
-                    return SimpleNamespace(data=len(db.usage) < before)
+                        return SimpleNamespace(data={
+                            "reserved": True, "id": rid, "limit": params["p_limit"],
+                            "used": used + 1,
+                            "resets_at": "2026-12-15T00:00:00+05:30",
+                        })
+
+                    if name == "release_ai_usage":
+                        before = len(db.usage)
+                        db.usage = [
+                            u for u in db.usage
+                            if not (u[0] == params["p_id"] and u[1] == params["p_user_id"])
+                        ]
+                        return SimpleNamespace(data=len(db.usage) < before)
+
+                    if name == "claim_interview_answer":
+                        owner = params["p_user_id"]
+                        sid = params["p_session_id"]
+                        index = params["p_question_index"]
+                        token = params["p_claim_token"]
+                        row = next(
+                            (r for r in db.tables.get("interview_sessions", [])
+                             if r["id"] == sid and r["user_id"] == owner),
+                            None,
+                        )
+                        if row is None:
+                            return SimpleNamespace(data={"status": "not_found"})
+                        if row["status"] != "in_progress":
+                            return SimpleNamespace(data={"status": "session_closed"})
+                        questions = row.get("questions")
+                        if not isinstance(questions, list):
+                            return SimpleNamespace(data={"status": "invalid_session_data"})
+
+                        question_count = row.get("question_count")
+                        if (
+                            not isinstance(question_count, int)
+                            or isinstance(question_count, bool)
+                            or question_count < 1
+                            or question_count > 15
+                            or question_count != len(questions)
+                        ):
+                            return SimpleNamespace(data={"status": "invalid_session_data"})
+
+                        if index < 0 or index >= len(questions):
+                            return SimpleNamespace(data={"status": "invalid_question"})
+
+                        question = questions[index]
+                        if (
+                            not isinstance(question, dict)
+                            or not isinstance(question.get("text"), str)
+                            or not question["text"].strip()
+                        ):
+                            return SimpleNamespace(data={"status": "invalid_session_data"})
+
+                        transcript = row.get("transcript")
+                        if transcript is None:
+                            transcript = {}
+                        if not isinstance(transcript, dict):
+                            return SimpleNamespace(data={"status": "invalid_session_data"})
+
+                        answers = transcript.get("answers", {})
+                        if not isinstance(answers, dict):
+                            return SimpleNamespace(data={"status": "invalid_session_data"})
+
+                        if str(index) in answers:
+                            return SimpleNamespace(data={"status": "already_answered"})
+
+                        key = (sid, index)
+                        existing_claim = db.claims.get(key)
+                        if (
+                            existing_claim is not None
+                            and existing_claim[2] < datetime.now(timezone.utc) - timedelta(minutes=15)
+                        ):
+                            db.claims.pop(key, None)
+
+                        if key in db.claims:
+                            return SimpleNamespace(data={"status": "already_submitting"})
+
+                        db.claims[key] = (owner, token, datetime.now(timezone.utc))
+                        return SimpleNamespace(data={
+                            "status": "claimed",
+                            "role": row["target_role"],
+                            "question": question["text"],
+                            "hint": question.get("hint"),
+                        })
+
+                    if name == "finalize_interview_answer":
+                        owner = params["p_user_id"]
+                        sid = params["p_session_id"]
+                        index = params["p_question_index"]
+                        token = params["p_claim_token"]
+                        row = next(
+                            (r for r in db.tables.get("interview_sessions", [])
+                             if r["id"] == sid and r["user_id"] == owner),
+                            None,
+                        )
+                        if row is None:
+                            return SimpleNamespace(data={"status": "not_found"})
+                        if row["status"] != "in_progress":
+                            return SimpleNamespace(data={"status": "session_closed"})
+                        claim = db.claims.get((sid, index))
+
+                        if db.expire_claim_before_finalize and claim is not None:
+                            claim = (
+                                claim[0],
+                                claim[1],
+                                datetime.now(timezone.utc) - timedelta(minutes=16),
+                            )
+                            db.claims[(sid, index)] = claim
+
+                        if (
+                            claim is None
+                            or claim[0] != owner
+                            or claim[1] != token
+                            or claim[2] < datetime.now(timezone.utc) - timedelta(minutes=15)
+                        ):
+                            return SimpleNamespace(data={"status": "claim_expired"})
+
+                        transcript = row.get("transcript")
+                        transcript = dict(transcript) if isinstance(transcript, dict) else {}
+                        answers = transcript.get("answers")
+                        answers = dict(answers) if isinstance(answers, dict) else {}
+                        if str(index) in answers:
+                            db.claims.pop((sid, index), None)
+                            return SimpleNamespace(data={"status": "already_answered"})
+
+                        now = datetime.now(timezone.utc).isoformat()
+                        answers[str(index)] = {
+                            "answer": params["p_answer"],
+                            "evaluation": params["p_evaluation"],
+                            "answered_at": now,
+                        }
+                        transcript["answers"] = answers
+                        row["transcript"] = transcript
+                        scores = [item["evaluation"]["score"] for item in answers.values()]
+                        completed = len(answers) >= row["question_count"]
+                        row["overall_score"] = (
+                            round(sum(scores) / len(scores), 1) if completed else None
+                        )
+                        row["status"] = "completed" if completed else "in_progress"
+                        row["completed_at"] = now if completed else None
+                        row["updated_at"] = now
+                        db.claims.pop((sid, index), None)
+                        return SimpleNamespace(data={
+                            "status": "saved",
+                            "answered_count": len(answers),
+                            "question_count": row["question_count"],
+                            "overall_score": row["overall_score"],
+                            "completed": completed,
+                        })
+
+                    if name == "release_interview_answer_claim":
+                        key = (params["p_session_id"], params["p_question_index"])
+                        claim = db.claims.get(key)
+                        if claim is not None and claim[:2] == (
+                            params["p_user_id"], params["p_claim_token"]
+                        ):
+                            db.claims.pop(key, None)
+                            return SimpleNamespace(data=True)
+                        return SimpleNamespace(data=False)
+
+                    raise AssertionError(f"Unexpected RPC: {name}")
 
         return Call()
 
@@ -179,10 +353,21 @@ class FakeAi:
             threading.Event().wait(self.delay)
         if self.error:
             raise self.error
+
+        if "score" in schema.get("properties", {}):
+            return parse({
+                "score": 7,
+                "strengths": ["Clear explanation"],
+                "gaps": ["Add a concrete example"],
+                "improved_answer": "A clearer answer with a practical example.",
+                "honesty_note": "",
+            })
+
         count = int(user.split("exactly ")[1].split(" ")[0])
         return parse({"questions": [
             {"text": f"Question {i}?", "category": "technical" if i % 2 else "hr",
-             "difficulty": "easy", "hint": SECRET_HINT} for i in range(count)]})
+             "difficulty": "easy", "hint": SECRET_HINT} for i in range(count)
+        ]})
 
 
 @pytest.fixture
@@ -534,3 +719,227 @@ def test_nothing_sensitive_is_logged(env, api, caplog):
     create(api, role=f"{ROLE_MARK} again")
     for secret in (ROLE_MARK, RESUME_MARK, SECRET_HINT):
         assert secret not in caplog.text
+
+
+# ---------- answer evaluation ----------
+
+def submit(api, session_id, index=0, answer=ANSWER_MARK, user=USER_A):
+    return api(
+        "POST",
+        f"/api/interview/sessions/{session_id}/answers",
+        user=user,
+        json={"question_index": index, "answer": answer},
+    )
+
+
+def test_submit_answer_returns_evaluation_and_persists_it(env, api):
+    row = env.db.seed_session(USER_A)
+    response = submit(api, row["id"])
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["index"] == 0
+    assert body["answer"] == ANSWER_MARK
+    assert body["evaluation"]["score"] == 7
+    assert body["evaluation"]["strengths"] == ["Clear explanation"]
+    assert body["status"] == "in_progress"
+    assert body["answered_count"] == 1
+    assert body["question_count"] == 2
+    assert body["overall_score"] is None
+    assert response.headers["cache-control"] == "private, no-store"
+
+    stored = api("GET", f"/api/interview/sessions/{row['id']}").json()
+    assert stored["answers"][0]["answer"] == ANSWER_MARK
+    assert stored["answers"][0]["evaluation"]["score"] == 7
+    assert stored["questions"][0]["hint"] == SECRET_HINT
+    assert stored["questions"][1]["hint"] is None
+    assert env.db.used(USER_A, "interview_evaluate") == 1
+
+
+def test_final_answer_completes_session_and_calculates_score(env, api):
+    row = env.db.seed_session(USER_A)
+
+    first = submit(api, row["id"], index=0)
+    second = submit(api, row["id"], index=1, answer="My second answer.")
+
+    assert first.status_code == second.status_code == 200
+    body = second.json()
+    assert body["status"] == "completed"
+    assert body["answered_count"] == 2
+    assert body["overall_score"] == 7
+
+    stored = api("GET", f"/api/interview/sessions/{row['id']}").json()
+    assert stored["status"] == "completed"
+    assert stored["overall_score"] == 7
+    assert stored["completed_at"] is not None
+    assert len(stored["answers"]) == 2
+    assert all(q["hint"] == SECRET_HINT for q in stored["questions"])
+
+
+@pytest.mark.parametrize("body", [
+    {"question_index": -1, "answer": "Valid answer"},
+    {"question_index": 0, "answer": ""},
+    {"question_index": 0, "answer": "   "},
+    {"question_index": 0, "answer": "x" * 2001},
+    {"question_index": "invalid", "answer": "Valid answer"},
+    {"question_index": 0, "answer": 123},
+])
+def test_invalid_answer_is_rejected_before_claim_or_ai(env, api, body):
+    row = env.db.seed_session(USER_A)
+    response = api(
+        "POST", f"/api/interview/sessions/{row['id']}/answers", json=body
+    )
+    assert response.status_code == 422
+    assert env.ai.calls == []
+    assert env.db.used(USER_A, "interview_evaluate") == 0
+    assert env.db.claims == {}
+
+
+@pytest.mark.parametrize("overrides", [
+    {"questions": None},
+    {"question_count": None},
+    {"question_count": 1},
+    {"questions": [{"text": "   "}, {"text": "Second question"}]},
+    {"transcript": []},
+    {"transcript": {"answers": []}},
+])
+def test_malformed_session_data_is_rejected_before_ai(env, api, overrides):
+    row = env.db.seed_session(USER_A, **overrides)
+
+    response = submit(api, row["id"])
+
+    assert response.status_code == 503
+    assert env.ai.calls == []
+    assert env.db.used(USER_A, "interview_evaluate") == 0
+    assert env.db.claims == {}
+
+
+def test_stale_claim_is_replaced_before_submission(env, api):
+    row = env.db.seed_session(USER_A)
+    env.db.claims[(row["id"], 0)] = (
+        USER_A,
+        str(uuid.uuid4()),
+        datetime.now(timezone.utc) - timedelta(minutes=16),
+    )
+
+    response = submit(api, row["id"])
+
+    assert response.status_code == 200
+    assert len(env.ai.calls) == 1
+    assert env.db.used(USER_A, "interview_evaluate") == 1
+    assert env.db.claims == {}
+
+
+def test_invalid_question_index_is_rejected_without_ai(env, api):
+    row = env.db.seed_session(USER_A)
+    response = submit(api, row["id"], index=99)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_question"
+    assert env.ai.calls == [] and env.db.claims == {}
+
+
+def test_duplicate_answer_is_rejected_without_second_evaluation(env, api):
+    row = env.db.seed_session(USER_A)
+    first = submit(api, row["id"])
+    second = submit(api, row["id"])
+
+    assert first.status_code == 200
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "already_answered"
+    assert len(env.ai.calls) == 1
+    assert env.db.used(USER_A, "interview_evaluate") == 1
+
+
+def test_another_users_session_cannot_be_submitted(env, api):
+    theirs = env.db.seed_session(USER_B)
+    response = submit(api, theirs["id"], user=USER_A)
+    missing = submit(api, str(uuid.uuid4()), user=USER_A)
+
+    assert response.status_code == missing.status_code == 404
+    assert response.json() == missing.json()
+    assert env.ai.calls == []
+    assert env.db.used(USER_A, "interview_evaluate") == 0
+
+
+def test_completed_session_rejects_further_answers(env, api):
+    row = env.db.seed_session(
+        USER_A,
+        status="completed",
+        transcript={"answers": {"0": {"answer": "Done"}}},
+    )
+    response = submit(api, row["id"], index=1)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "session_completed"
+    assert env.ai.calls == []
+
+
+def test_evaluation_quota_exhaustion_releases_claim(env, api):
+    row = env.db.seed_session(USER_A)
+    env.db.usage.extend(
+        (i, USER_A, "interview_evaluate") for i in range(1, 21)
+    )
+
+    response = submit(api, row["id"])
+
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "daily_limit_reached"
+    assert env.ai.calls == []
+    assert env.db.claims == {}
+    assert len(env.db.usage) == 20
+
+
+def test_ai_failure_releases_quota_and_claim(env, api):
+    row = env.db.seed_session(USER_A)
+    env.ai.error = AiError("ai_unavailable", "private provider detail")
+
+    response = submit(api, row["id"])
+
+    assert response.status_code == 503
+    assert "private provider detail" not in response.text
+    assert env.db.used(USER_A, "interview_evaluate") == 0
+    assert env.db.claims == {}
+    assert api("GET", f"/api/interview/sessions/{row['id']}").json()["answers"] == []
+
+
+def test_expired_claim_cannot_finalize_answer(env, api):
+    row = env.db.seed_session(USER_A)
+    env.db.expire_claim_before_finalize = True
+
+    response = submit(api, row["id"])
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "answer_claim_expired"
+    assert len(env.ai.calls) == 1
+    assert env.db.used(USER_A, "interview_evaluate") == 0
+    assert env.db.claims == {}
+    stored = api("GET", f"/api/interview/sessions/{row['id']}").json()
+    assert stored["answers"] == []
+    assert stored["status"] == "in_progress"
+
+
+def test_parallel_submissions_cannot_evaluate_same_question_twice(env, api):
+    from concurrent.futures import ThreadPoolExecutor
+
+    row = env.db.seed_session(USER_A)
+    env.ai.delay = 0.2
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(submit, api, row["id"], 0, f"Concurrent answer {i}")
+            for i in range(2)
+        ]
+        responses = [future.result() for future in futures]
+
+    assert sorted(response.status_code for response in responses) == [200, 409]
+    assert len(env.ai.calls) == 1
+    assert env.db.used(USER_A, "interview_evaluate") == 1
+    assert len(api("GET", f"/api/interview/sessions/{row['id']}").json()["answers"]) == 1
+
+
+def test_answer_content_is_not_logged(env, api, caplog):
+    caplog.set_level(logging.DEBUG)
+    row = env.db.seed_session(USER_A)
+    submit(api, row["id"], answer=ANSWER_MARK)
+
+    assert ANSWER_MARK not in caplog.text
+    assert SECRET_HINT not in caplog.text

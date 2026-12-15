@@ -4,6 +4,7 @@ import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import AccountPanel from '../../components/dashboard/AccountPanel'
 import ConfirmDialog from '../../components/dashboard/ConfirmDialog'
+import ProfileEditor from '../../components/dashboard/ProfileEditor'
 import SessionExpiredNotice from '../../components/dashboard/SessionExpiredNotice'
 import Field from '../../components/Field'
 import { useAuth } from '../../hooks/useAuth'
@@ -77,6 +78,7 @@ export default function Account() {
 
       <div className="mt-8 space-y-6">
         <AccountPanel state={meState} onRetry={meState.retry} />
+        <ProfileEditor />
 
         <section aria-labelledby="data-heading" className="rounded-2xl border border-line bg-white p-6 sm:p-8">
           <h2 id="data-heading" className="text-xl">

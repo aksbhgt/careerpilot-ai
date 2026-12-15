@@ -109,3 +109,78 @@ def get_session(db, user_id: str, session_id: str) -> dict | None:
         return result.data[0] if result.data else None
     except Exception:
         raise InterviewStoreError from None
+
+
+def _rpc_row(result) -> dict:
+    """Normalize a Supabase RPC result without exposing database details."""
+    data = result.data
+    if isinstance(data, list):
+        data = data[0] if data else {}
+    if not isinstance(data, dict):
+        raise InterviewStoreError
+    return data
+
+
+def claim_answer(
+    db, user_id: str, session_id: str, question_index: int, claim_token: str
+) -> dict:
+    """Atomically claim one unanswered question for evaluation."""
+    try:
+        result = db.rpc(
+            "claim_interview_answer",
+            {
+                "p_user_id": user_id,
+                "p_session_id": session_id,
+                "p_question_index": question_index,
+                "p_claim_token": claim_token,
+            },
+        ).execute()
+        return _rpc_row(result)
+    except Exception:
+        raise InterviewStoreError from None
+
+
+def finalize_answer(
+    db,
+    user_id: str,
+    session_id: str,
+    question_index: int,
+    claim_token: str,
+    answer: str,
+    evaluation: dict,
+) -> dict:
+    """Atomically persist an answer, evaluation, and session completion state."""
+    try:
+        result = db.rpc(
+            "finalize_interview_answer",
+            {
+                "p_user_id": user_id,
+                "p_session_id": session_id,
+                "p_question_index": question_index,
+                "p_claim_token": claim_token,
+                "p_answer": answer,
+                "p_evaluation": evaluation,
+            },
+        ).execute()
+        return _rpc_row(result)
+    except Exception:
+        raise InterviewStoreError from None
+
+
+def release_answer_claim(
+    db, user_id: str, session_id: str, question_index: int, claim_token: str
+) -> None:
+    """Release only this request's claim; cleanup failures are safely ignored."""
+    try:
+        db.rpc(
+            "release_interview_answer_claim",
+            {
+                "p_user_id": user_id,
+                "p_session_id": session_id,
+                "p_question_index": question_index,
+                "p_claim_token": claim_token,
+            },
+        ).execute()
+    except Exception:
+        # The database claim expires automatically and can then be recovered.
+        pass

@@ -2,6 +2,10 @@
 .env.*
 !.env.example
 
+# Staging credentials are local; keep only the empty template in Git.
+backend/.env.staging
+!backend/.env.staging.example
+
 .venv/
 __pycache__/
 *.pyc

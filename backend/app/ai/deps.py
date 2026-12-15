@@ -1,10 +1,7 @@
-"""FastAPI dependency that supplies the AI client.
+"""FastAPI dependency that supplies the deliberately unconfigured AI client.
 
-No AI provider is connected yet (the choice is pending), so the default client
-is deliberately unconfigured: every call fails safely with `ai_unavailable`,
-reserved quota is given back, and nothing is stored. Connecting a provider
-later means building the client here with its adapter; routes and tests do not
-change. Tests override `get_ai_client` with a fake.
+No provider has been selected for production, so requests fail safely with
+`ai_unavailable`. Tests override `get_ai_client` with a fake.
 """
 
 from functools import lru_cache
