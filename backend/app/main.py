@@ -6,6 +6,7 @@ from app.cache_control import NoStoreMiddleware
 from app.config import get_settings
 from app.errors import register_error_handlers
 from app.routers import account, health, interview, resume
+from app.security_headers import SecurityHeadersMiddleware
 from app.upload_limit import UploadSizeLimitMiddleware
 
 
@@ -29,7 +30,7 @@ def create_app() -> FastAPI:
     # Private interview data must never be cached, errors included.
     app.add_middleware(NoStoreMiddleware)
 
-    # CORS must be outermost to add headers to middleware error responses.
+    # CORS must remain inside security headers to add headers to middleware error responses.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.frontend_origin],
@@ -38,6 +39,9 @@ def create_app() -> FastAPI:
         allow_headers=["Authorization", "Content-Type"],
         max_age=600,
     )
+
+    # Security headers must wrap CORS, including its preflight responses.
+    app.add_middleware(SecurityHeadersMiddleware, production=settings.is_production)
 
     register_error_handlers(app)
 
