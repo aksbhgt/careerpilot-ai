@@ -8,7 +8,7 @@ schema enforcement guarantees valid JSON, not correct or safe values.
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 MAX_QUESTIONS = 15
 Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=400)]
@@ -150,3 +150,59 @@ RESUME_ANALYSIS_SCHEMA = {
 
 def parse_resume_analysis(data: dict) -> ResumeAnalysis:
     return ResumeAnalysis.model_validate(data)
+
+# ---------- Resume improvement ----------
+
+class ImprovedResumeSection(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    heading: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    content: Annotated[str, StringConstraints(max_length=1500)] = ""
+    bullets: list[Point] = Field(max_length=10)
+
+    @model_validator(mode="after")
+    def require_content(self):
+        if not self.content.strip() and not self.bullets:
+            raise ValueError("section must contain content or bullets")
+        return self
+
+
+class ImprovedResume(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    target_role: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=100)]
+    professional_title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+    sections: list[ImprovedResumeSection] = Field(min_length=2, max_length=10)
+    change_summary: list[Point] = Field(min_length=1, max_length=8)
+    verification_notes: list[Point] = Field(max_length=8)
+
+
+IMPROVED_RESUME_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "target_role": {"type": "string"},
+        "professional_title": {"type": "string"},
+        "sections": {
+            "type": "array", "minItems": 2, "maxItems": 10,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "heading": {"type": "string"},
+                    "content": {"type": "string"},
+                    "bullets": {"type": "array", "maxItems": 10, "items": {"type": "string"}},
+                },
+                "required": ["heading", "content", "bullets"],
+            },
+        },
+        "change_summary": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string"}},
+        "verification_notes": {"type": "array", "maxItems": 8, "items": {"type": "string"}},
+    },
+    "required": [
+        "target_role", "professional_title", "sections",
+        "change_summary", "verification_notes",
+    ],
+}
+
+
+def parse_improved_resume(data: dict) -> ImprovedResume:
+    return ImprovedResume.model_validate(data)

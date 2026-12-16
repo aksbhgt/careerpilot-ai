@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 from app.ai.client import AiError
 from app.ai.deps import get_ai_client
-from app.ai.schemas import ResumeAnalysis
+from app.ai.schemas import ImprovedResume, ResumeAnalysis
 from app.db import get_db
 from app.main import create_app
 
@@ -738,3 +738,195 @@ def test_failed_reanalysis_preserves_previous_successful_report(analysis_setup):
     assert row["target_role"] == "Python Developer"
     assert row["status"] == "analyzed"
     assert len(db.usage) == 1  # Failed reservation was released.
+
+
+# ---------- AI resume improvement ----------
+
+IMPROVED_DATA = {
+    "target_role": "Python Developer",
+    "professional_title": "Aspiring Python Developer",
+    "sections": [
+        {
+            "heading": "Professional Summary",
+            "content": "BCA student with practical Python and database project experience.",
+            "bullets": [],
+        },
+        {
+            "heading": "Technical Skills",
+            "content": "",
+            "bullets": ["Python", "JavaScript", "PostgreSQL"],
+        },
+    ],
+    "change_summary": [
+        "Improved summary clarity and role relevance.",
+        "Organised technical skills for easier scanning.",
+    ],
+    "verification_notes": [
+        "Add measurable project outcomes where available.",
+    ],
+}
+
+
+@pytest.fixture
+def improvement_setup(analysis_setup, monkeypatch):
+    from app.routers import resume as resume_router
+
+    client, db, _, _ = analysis_setup
+    calls = []
+
+    def fake_improvement(ai, *, role, resume_text):
+        calls.append((role, resume_text))
+        if getattr(fake_improvement, "error", None):
+            raise fake_improvement.error
+        data = {**IMPROVED_DATA, "target_role": role}
+        return ImprovedResume.model_validate(data)
+
+    monkeypatch.setattr(resume_router, "improve_resume", fake_improvement)
+    yield client, db, calls, fake_improvement
+
+
+def test_resume_improvement_saves_version_without_changing_analysis_fields(
+    improvement_setup,
+):
+    client, db, calls, _ = improvement_setup
+    run_id = upload(client, A, make_pdf([[MARKER, *SAMPLE_LINES]]))
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/improve",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["id"] == run_id
+    assert body["improved"]["target_role"] == "Python Developer"
+    assert body["improved"]["sections"][0]["heading"] == "Professional Summary"
+    assert MARKER not in response.text
+    assert response.headers["cache-control"] == "private, no-store"
+
+    row = next(row for row in db.rows if row["id"] == run_id)
+    assert row["improved"]["target_role"] == "Python Developer"
+    assert row["status"] == "extracted"
+    assert row.get("target_role") is None
+    assert row.get("ats_score") is None
+    assert row.get("analysis") is None
+    assert len(calls) == 1
+    assert MARKER in calls[0][1]
+    assert len(db.usage) == 1
+    assert db.usage[0][2] == "improve"
+
+
+def test_saved_improvement_is_available_from_resume_detail(improvement_setup):
+    client, _, _, _ = improvement_setup
+    run_id = upload(client, A)
+
+    improved = client.post(
+        f"{LIST_URL}/{run_id}/improve",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+    assert improved.status_code == 200
+
+    response = client.get(f"{LIST_URL}/{run_id}", headers=A)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["improved"]["target_role"] == "Python Developer"
+    assert body["improved"]["professional_title"] == "Aspiring Python Developer"
+    assert "text" not in body and "resume_text" not in body
+
+
+def test_improvement_preserves_existing_analysis(improvement_setup):
+    client, db, _, _ = improvement_setup
+    run_id = upload(client, A)
+
+    analysed = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Backend Developer"},
+    )
+    assert analysed.status_code == 200
+
+    row = next(row for row in db.rows if row["id"] == run_id)
+    previous_analysis = row["analysis"].copy()
+    previous_role = row["target_role"]
+    previous_score = row["ats_score"]
+    previous_status = row["status"]
+
+    improved = client.post(
+        f"{LIST_URL}/{run_id}/improve",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert improved.status_code == 200
+    assert row["analysis"] == previous_analysis
+    assert row["target_role"] == previous_role
+    assert row["ats_score"] == previous_score
+    assert row["status"] == previous_status
+    assert row["improved"]["target_role"] == "Python Developer"
+
+
+def test_improvement_cannot_access_another_users_resume(improvement_setup):
+    client, db, calls, _ = improvement_setup
+    run_id = upload(client, B)
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/improve",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert response.status_code == 404
+    assert calls == []
+    assert db.usage == []
+
+
+def test_improvement_quota_exhaustion_skips_ai(improvement_setup):
+    client, db, calls, _ = improvement_setup
+    run_id = upload(client, A)
+    db.usage.extend((i, "user-a", "improve") for i in range(1, 6))
+    db.next_usage = 6
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/improve",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "daily_limit_reached"
+    assert calls == []
+    assert len(db.usage) == 5
+
+
+def test_failed_regeneration_preserves_previous_improvement(improvement_setup):
+    client, db, _, fake_improvement = improvement_setup
+    run_id = upload(client, A)
+
+    first = client.post(
+        f"{LIST_URL}/{run_id}/improve",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+    assert first.status_code == 200
+
+    row = next(row for row in db.rows if row["id"] == run_id)
+    previous = row["improved"].copy()
+
+    fake_improvement.error = AiError(
+        "ai_unavailable", "private provider detail"
+    )
+    failed = client.post(
+        f"{LIST_URL}/{run_id}/improve",
+        headers=A,
+        json={"role": "Data Analyst"},
+    )
+
+    assert failed.status_code == 503
+    assert "private provider detail" not in failed.text
+    assert row["improved"] == previous
+    assert row["status"] == "extracted"
+    assert len(db.usage) == 1
+    assert db.usage[0][2] == "improve"

@@ -13,7 +13,8 @@ from app.ai.deps import get_ai_client
 from app.ai.document_type import validate_resume_document
 from app.ai.prompts import MAX_ROLE_CHARS, PromptInputError, clean_text
 from app.ai.resume import analyze_resume
-from app.ai.schemas import ResumeAnalysis
+from app.ai.improve import improve_resume
+from app.ai.schemas import ImprovedResume, ResumeAnalysis
 
 from app.auth import CurrentUserDep
 from app.config import Settings, get_settings
@@ -21,7 +22,7 @@ from app.db import get_db
 from app.errors import AppError
 from app.resume_files import ExtractedResume, ResumeFileError, extract_resume_text
 from app.usage import (
-    KIND_ANALYZE, DailyLimitReached, UsageStoreError,
+    KIND_ANALYZE, KIND_IMPROVE, DailyLimitReached, UsageStoreError,
     limit_problem, reserved, usage_problem,
 )
 
@@ -35,6 +36,7 @@ from app.resume_store import (
     get_resume_run,
     list_resume_runs,
     save_resume_analysis,
+    save_resume_improvement,
 )
 
 log = logging.getLogger(__name__)
@@ -74,6 +76,7 @@ class ResumeDetail(ResumeSummary):
     target_role: str | None = None
     ats_score: int | None = None
     analysis: ResumeAnalysis | None = None
+    improved: ImprovedResume | None = None
 
 
 class AnalyzeResumeRequest(BaseModel):
@@ -96,6 +99,11 @@ class ResumeAnalysisResponse(BaseModel):
     target_role: str
     ats_score: int
     analysis: ResumeAnalysis
+
+
+class ResumeImprovementResponse(BaseModel):
+    id: str
+    improved: ImprovedResume
 
 
 def _problem(status_code: int, code: str, message: str) -> AppError:
@@ -284,6 +292,86 @@ async def analyze_saved_resume(
     )
 
 
+def _improve_and_store(
+    db, client: AiClient, user_id: str, resume_id: str,
+    role: str, resume_text: str,
+) -> ImprovedResume:
+    with reserved(db, user_id, KIND_IMPROVE):
+        improvement = improve_resume(
+            client, role=role, resume_text=resume_text
+        )
+        if improvement.target_role.casefold() != role.casefold():
+            raise PromptInputError("The generated target role did not match.")
+        saved = save_resume_improvement(
+            db, user_id, resume_id, improvement
+        )
+        if not saved:
+            raise ResumeStoreError
+        return improvement
+
+
+@router.post(
+    "/{resume_id:uuid}/improve",
+    response_model=ResumeImprovementResponse,
+)
+async def improve_saved_resume(
+    resume_id: UUID,
+    body: AnalyzeResumeRequest,
+    user: CurrentUserDep,
+    response: Response,
+    db=Depends(get_db),
+    client: AiClient = Depends(get_ai_client),
+):
+    # Verify ownership before reserving quota or calling the AI provider.
+    try:
+        resume = await run_in_threadpool(
+            get_resume_run, db, user.id, str(resume_id), True
+        )
+    except ResumeStoreError:
+        raise _database_problem(
+            "We couldn't load your resume. Please try again."
+        ) from None
+
+    if resume is None:
+        raise _problem(404, "not_found", "Resume not found.")
+
+    document_check = validate_resume_document(resume["resume_text"])
+    if not document_check.is_resume:
+        raise _problem(
+            422,
+            "invalid_document",
+            "This file doesn't appear to be a resume or CV. Upload a resume that includes your education, skills, projects, or work experience.",
+        )
+
+    try:
+        improvement = await run_in_threadpool(
+            _improve_and_store,
+            db, client, user.id, str(resume_id),
+            body.role, resume["resume_text"],
+        )
+    except DailyLimitReached as error:
+        raise limit_problem(error) from None
+    except UsageStoreError:
+        raise usage_problem() from None
+    except AiError as error:
+        raise error.to_app_error() from None
+    except PromptInputError:
+        raise _problem(
+            422, "invalid_input",
+            "The resume or target role could not be improved."
+        ) from None
+    except ResumeStoreError:
+        raise _database_problem(
+            "We couldn't save your improved resume. Please try again."
+        ) from None
+
+    response.headers["Cache-Control"] = _NO_STORE
+    return ResumeImprovementResponse(
+        id=str(resume_id),
+        improved=improvement,
+    )
+
+
 @router.get(
     "/{resume_id:uuid}",
     response_model=ResumeDetail,
@@ -313,12 +401,13 @@ async def read_resume(
     if include_text:
         return ResumeDetail(**fields, text=row["resume_text"])
 
-    if row.get("analysis") is not None:
+    if row.get("analysis") is not None or row.get("improved") is not None:
         return ResumeDetail(
             **fields,
             target_role=row.get("target_role"),
             ats_score=row.get("ats_score"),
-            analysis=row["analysis"],
+            analysis=row.get("analysis"),
+            improved=row.get("improved"),
         )
 
     return ResumeSummary(**fields)

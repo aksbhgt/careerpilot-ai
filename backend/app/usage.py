@@ -22,16 +22,18 @@ log = logging.getLogger(__name__)
 KIND_GENERATE = "interview_generate"
 KIND_EVALUATE = "interview_evaluate"
 KIND_ANALYZE = "analyze"
+KIND_IMPROVE = "improve"
 
 DAILY_LIMITS = {
-    "free": {KIND_GENERATE: 5, KIND_EVALUATE: 20, KIND_ANALYZE: 5},
-    "premium": {KIND_GENERATE: 10, KIND_EVALUATE: 40, KIND_ANALYZE: 10},
+    "free": {KIND_GENERATE: 5, KIND_EVALUATE: 20, KIND_ANALYZE: 5, KIND_IMPROVE: 5},
+    "premium": {KIND_GENERATE: 10, KIND_EVALUATE: 40, KIND_ANALYZE: 10, KIND_IMPROVE: 10},
 }
 
 _NOUN = {
     KIND_GENERATE: "question sets",
     KIND_EVALUATE: "answer reviews",
     KIND_ANALYZE: "resume analyses",
+    KIND_IMPROVE: "resume improvements",
 }
 
 

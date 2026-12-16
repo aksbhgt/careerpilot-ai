@@ -7,6 +7,7 @@ STATUS_EXTRACTED = "extracted"
 SUMMARY_COLUMNS = "id,file_type,page_count,status,created_at"
 DETAIL_COLUMNS = SUMMARY_COLUMNS + ",resume_text"
 ANALYSIS_COLUMNS = SUMMARY_COLUMNS + ",target_role,ats_score,analysis"
+REPORT_COLUMNS = ANALYSIS_COLUMNS + ",improved"
 
 
 class ResumeStoreError(Exception):
@@ -97,7 +98,7 @@ def get_resume_run(
     try:
         columns = (
             DETAIL_COLUMNS if include_text
-            else ANALYSIS_COLUMNS if include_analysis
+            else REPORT_COLUMNS if include_analysis
             else SUMMARY_COLUMNS
         )
         result = (
@@ -143,6 +144,25 @@ def save_resume_analysis(
                 "analysis": analysis.model_dump(),
                 "status": "analyzed",
             })
+            .eq("id", resume_id)
+            .eq("user_id", user_id)
+            .select("id")
+            .execute()
+        )
+        return bool(result.data)
+    except Exception:
+        raise ResumeStoreError from None
+
+
+
+def save_resume_improvement(
+    db, user_id: str, resume_id: str, improvement
+) -> bool:
+    """Save only the improved version, scoped to its verified owner."""
+    try:
+        result = (
+            db.table(TABLE)
+            .update({"improved": improvement.model_dump()})
             .eq("id", resume_id)
             .eq("user_id", user_id)
             .select("id")

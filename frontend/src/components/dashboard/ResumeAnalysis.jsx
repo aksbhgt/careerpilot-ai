@@ -4,6 +4,7 @@ import { isSessionError } from '../../lib/apiErrors'
 import Alert from '../Alert'
 import Button from '../Button'
 import SessionExpiredNotice from './SessionExpiredNotice'
+import ResumeImprovement from './ResumeImprovement'
 
 function Report({ report }) {
   const analysis = report?.analysis
@@ -84,8 +85,8 @@ export default function ResumeAnalysis({ resume, onClose }) {
     api.get(`/api/resume/${resume.id}`)
       .then((data) => {
         if (!active) return
-        setReport(data.analysis ? data : null)
-        setRole(data.target_role || '')
+        setReport(data.analysis || data.improved ? data : null)
+        setRole(data.target_role || data.improved?.target_role || '')
       })
       .catch((err) => active && setError(err))
       .finally(() => active && setLoading(false))
@@ -103,7 +104,13 @@ export default function ResumeAnalysis({ resume, onClose }) {
     setError(null)
     try {
       const data = await api.post(`/api/resume/${resume.id}/analyze`, { role: role.trim() })
-      setReport(data.analysis ? data : await api.get(`/api/resume/${resume.id}`))
+      const saved = data.analysis || data.improved
+        ? data
+        : await api.get(`/api/resume/${resume.id}`)
+      setReport((current) => ({
+        ...saved,
+        improved: current?.improved ?? saved.improved ?? null,
+      }))
     } catch (err) {
       setError(err)
     } finally {
@@ -152,7 +159,12 @@ export default function ResumeAnalysis({ resume, onClose }) {
               {report && <span className="text-xs text-ink-soft">A new analysis replaces the saved report only after it succeeds.</span>}
             </div>
           </form>
-          {report && <Report report={report} />}
+          {report?.analysis && <Report report={report} />}
+          <ResumeImprovement
+            resume={resume}
+            improvement={report?.improved || null}
+            onImproved={(data) => setReport((current) => ({ ...current, ...data }))}
+          />
         </>
       )}
     </section>

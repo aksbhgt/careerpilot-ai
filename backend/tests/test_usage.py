@@ -277,8 +277,8 @@ def test_quota_sql_functions_are_service_role_only():
 
 def test_quota_sql_accepts_supported_kinds():
     sql = _sql("ai_quota.sql")
-    assert "interview_generate', 'interview_evaluate', 'analyze" in sql
-    assert "and kind in ('interview_generate', 'interview_evaluate', 'analyze')" in sql
+    assert "interview_generate', 'interview_evaluate', 'analyze', 'improve" in sql
+    assert "and kind in ('interview_generate', 'interview_evaluate', 'analyze', 'improve')" in sql
     assert "'analyze', 'improve', 'interview'," in sql
 
 
