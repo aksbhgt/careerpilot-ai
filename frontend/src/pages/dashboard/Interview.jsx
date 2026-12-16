@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/api'
 
-// Keep AI-dependent actions unavailable until a zero-cost, privacy-acceptable provider exists.
-const AI_AVAILABLE = false
-
 const initialForm = {
   role: '',
   level: 'fresher',
@@ -210,7 +207,6 @@ export default function Interview() {
 
   async function createSession(event) {
     event.preventDefault()
-    if (!AI_AVAILABLE) return
     setError('')
     setNotice('')
     setCreating(true)
@@ -247,7 +243,7 @@ export default function Interview() {
 
   async function submitAnswer(event) {
     event.preventDefault()
-    if (!AI_AVAILABLE || !session || !nextQuestion || !answer.trim()) return
+    if (!session || !nextQuestion || !answer.trim()) return
 
     setError('')
     setNotice('')
@@ -283,18 +279,9 @@ export default function Interview() {
           Interview prep
         </h1>
         <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft">
-          Review saved interview sessions, questions, answers, and results. AI-generated questions
-          and evaluations are currently unavailable.
+          Practise role-specific interview questions and receive AI-powered feedback on your answers.
         </p>
       </header>
-
-      <div
-        role="status"
-        className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-      >
-        AI features are unavailable right now. Saved sessions can still be reviewed. Starting
-        sessions and submitting answers are disabled until AI becomes available.
-      </div>
 
       {error && (
         <div
@@ -326,8 +313,7 @@ export default function Interview() {
                   Prepare for your target role
                 </h2>
                 <p className="mt-2 text-sm text-ink-soft">
-                  AI question generation is unavailable. Existing saved sessions can still be
-                  reviewed here.
+                  Generate a tailored interview with questions based on your target role and experience level.
                 </p>
               </div>
 
@@ -404,7 +390,7 @@ export default function Interview() {
 
                 <button
                   type="submit"
-                  disabled={!AI_AVAILABLE || creating || !form.role.trim()}
+                  disabled={creating || !form.role.trim()}
                   className="inline-flex min-h-12 items-center justify-center rounded-xl bg-ink px-6 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {creating ? 'Generating questions…' : 'Start interview'}
@@ -523,7 +509,7 @@ export default function Interview() {
                       </span>
                       <button
                         type="submit"
-                        disabled={!AI_AVAILABLE || submitting || !answer.trim()}
+                        disabled={submitting || !answer.trim()}
                         className="inline-flex min-h-11 items-center justify-center rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {submitting ? 'Evaluating answer…' : 'Submit answer'}
@@ -611,8 +597,7 @@ export default function Interview() {
               </div>
             ) : (
               <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-ink-soft">
-                No interview sessions have been saved yet. New AI-generated sessions are currently
-                unavailable.
+                No interview sessions have been saved yet. Create your first practice session to get started.
               </p>
             )}
           </section>

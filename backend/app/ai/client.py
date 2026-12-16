@@ -25,7 +25,7 @@ from app.errors import AppError
 log = logging.getLogger(__name__)
 T = TypeVar("T")
 
-MAX_RETRIES = 1  # one retry, so at most two requests per call
+MAX_RETRIES = 2  # two retries, so at most three requests per call
 RETRY_STATUSES = {429, 500, 502, 503, 504, 529}
 MAX_RETRY_AFTER_S = 5.0
 QUEUE_WAIT_S = 10.0  # how long a request waits for a free AI slot

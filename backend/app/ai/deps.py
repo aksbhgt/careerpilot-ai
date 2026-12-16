@@ -1,30 +1,19 @@
-"""FastAPI dependency that supplies the deliberately unconfigured AI client.
-
-No provider has been selected for production, so requests fail safely with
-`ai_unavailable`. Tests override `get_ai_client` with a fake.
-"""
+"""FastAPI dependency supplying the configured Gemini AI client."""
 
 from functools import lru_cache
 
-from app.ai.client import AiClient, AiError
+from app.ai.client import AiClient
+from app.ai.gemini import GeminiAdapter
 from app.config import get_settings
-
-
-class _NoProvider:
-    def build_request(self, **_kwargs):
-        raise AiError("ai_unavailable", "no_provider")
-
-    def extract_text(self, _data):
-        raise AiError("ai_unavailable", "no_provider")
 
 
 @lru_cache
 def get_ai_client() -> AiClient:
     settings = get_settings()
     return AiClient(
-        adapter=_NoProvider(),
-        api_key="",  # empty key => "not configured" before any network call
-        model="",
+        adapter=GeminiAdapter(),
+        api_key=(settings.gemini_api_key.get_secret_value() if settings.gemini_api_key else ""),
+        model=settings.gemini_model,
         timeout_s=settings.ai_timeout_s,
         max_concurrency=settings.ai_max_concurrency,
     )

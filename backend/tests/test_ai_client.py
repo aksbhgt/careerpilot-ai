@@ -142,7 +142,7 @@ def test_retries_are_bounded_for_rate_limits():
     with pytest.raises(AiError) as caught:
         gen(client)
     assert caught.value.code == "ai_rate_limited"
-    assert len(rec.requests) == 2
+    assert len(rec.requests) == 3
 
 
 def test_persistent_provider_failure_is_ai_unavailable():
@@ -151,7 +151,7 @@ def test_persistent_provider_failure_is_ai_unavailable():
     with pytest.raises(AiError) as caught:
         gen(client)
     assert caught.value.code == "ai_unavailable"
-    assert len(rec.requests) == 2
+    assert len(rec.requests) == 3
 
 
 def test_retry_after_is_honoured_but_capped():
@@ -193,7 +193,7 @@ def test_network_error_twice_fails_safely():
     with pytest.raises(AiError) as caught:
         gen(client)
     assert caught.value.code == "ai_unavailable"
-    assert len(rec.requests) == 2
+    assert len(rec.requests) == 3
 
 
 BAD_OUTPUTS = {

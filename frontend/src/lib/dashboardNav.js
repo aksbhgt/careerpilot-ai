@@ -24,7 +24,7 @@ export const dashboardNav = [
     ready: true,
     title: 'Practice for your interview',
     description:
-      'Review saved sessions and answers. AI-generated questions and evaluations are currently unavailable.',
+      'Practise role-specific interview questions and review AI-generated feedback on your answers.',
   },
   {
     to: '/dashboard/account',

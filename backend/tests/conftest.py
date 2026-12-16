@@ -11,6 +11,8 @@ os.environ.update(
         "SUPABASE_SECRET_KEY": "sb_secret_fake_for_tests",
         "FRONTEND_ORIGIN": "http://localhost:5173",
         "MAX_UPLOAD_MB": "2",
+        "GEMINI_API_KEY": "",
+        "GEMINI_MODEL": "gemini-3.8-flash",
     }
 )
 

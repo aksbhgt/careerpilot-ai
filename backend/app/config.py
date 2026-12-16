@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     supabase_url: str
     supabase_secret_key: str
 
+    # Gemini provider configuration
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-3.1-flash-lite"
+
     # AI provider-neutral request controls
     ai_timeout_s: float = Field(default=25.0, ge=5, le=60)
     ai_max_concurrency: int = Field(default=2, ge=1, le=8)
