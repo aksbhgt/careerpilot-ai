@@ -16,6 +16,7 @@ from app.ai.resume import analyze_resume
 from app.ai.improve import improve_resume
 from app.ai.schemas import ImprovedResume, ResumeAnalysis
 from app.resume_export import build_resume_pdf
+from app.resume_docx_export import build_resume_docx
 
 from app.auth import CurrentUserDep
 from app.config import Settings, get_settings
@@ -426,6 +427,65 @@ async def export_improved_resume(
             "Cache-Control": _NO_STORE,
             "Content-Disposition": (
                 f'attachment; filename="careerpilot-resume-{resume_id}.pdf"'
+            ),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get("/{resume_id:uuid}/export.docx")
+async def export_improved_resume_docx(
+    resume_id: UUID,
+    user: CurrentUserDep,
+    db=Depends(get_db),
+):
+    """Export the saved improvement as an editable DOCX for its owner."""
+    try:
+        row = await run_in_threadpool(
+            get_resume_improvement, db, user.id, str(resume_id)
+        )
+    except ResumeStoreError:
+        raise _database_problem(
+            "We couldn't load your improved resume. Please try again."
+        ) from None
+
+    if row is None:
+        raise _problem(404, "not_found", "Resume not found.")
+
+    if row.get("improved") is None:
+        raise _problem(
+            409,
+            "improvement_not_found",
+            "Improve this resume before exporting it.",
+        )
+
+    try:
+        improvement = ImprovedResume.model_validate(row["improved"])
+    except Exception:
+        log.exception("Saved resume improvement is invalid: run=%s", resume_id)
+        raise _problem(
+            500, "export_failed",
+            "The saved improvement could not be exported.",
+        ) from None
+
+    try:
+        docx_bytes = await run_in_threadpool(build_resume_docx, improvement)
+    except Exception:
+        log.exception("Resume DOCX generation failed: run=%s", resume_id)
+        raise _problem(
+            500, "export_failed",
+            "The Word document could not be generated. Please try again.",
+        ) from None
+
+    return Response(
+        content=docx_bytes,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ),
+        headers={
+            "Cache-Control": _NO_STORE,
+            "Content-Disposition": (
+                f'attachment; filename="careerpilot-resume-{resume_id}.docx"'
             ),
             "X-Content-Type-Options": "nosniff",
         },

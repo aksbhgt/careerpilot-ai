@@ -66,23 +66,23 @@ export default function ResumeImprovement({ resume, improvement, onImproved }) {
   const [role, setRole] = useState(improvement?.target_role || '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
-  const [exporting, setExporting] = useState(false)
+  const [exporting, setExporting] = useState(null)
   const [exportError, setExportError] = useState(null)
 
-  async function handleExport() {
+  async function handleExport(format) {
     if (exporting || !improvement) return
 
-    setExporting(true)
+    setExporting(format)
     setExportError(null)
 
     try {
       const blob = await api.download(
-        `/api/resume/${resume.id}/export.pdf`,
+        `/api/resume/${resume.id}/export.${format}`,
       )
       const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
-      anchor.download = `careerpilot-resume-${resume.id}.pdf`
+      anchor.download = `careerpilot-resume-${resume.id}.${format}`
       document.body.appendChild(anchor)
       anchor.click()
       anchor.remove()
@@ -90,7 +90,7 @@ export default function ResumeImprovement({ resume, improvement, onImproved }) {
     } catch (err) {
       setExportError(err)
     } finally {
-      setExporting(false)
+      setExporting(null)
     }
   }
 
@@ -155,9 +155,22 @@ export default function ResumeImprovement({ resume, improvement, onImproved }) {
 
       {improvement && (
         <div className="mt-6">
-          <Button type="button" disabled={exporting} onClick={handleExport}>
-            {exporting ? 'Preparing PDF…' : 'Export PDF'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              type="button"
+              disabled={exporting !== null}
+              onClick={() => handleExport('pdf')}
+            >
+              {exporting === 'pdf' ? 'Preparing PDF…' : 'Export PDF'}
+            </Button>
+            <Button
+              type="button"
+              disabled={exporting !== null}
+              onClick={() => handleExport('docx')}
+            >
+              {exporting === 'docx' ? 'Preparing Word document…' : 'Export DOCX'}
+            </Button>
+          </div>
           {exportError && (
             <div className="mt-3">
               {isSessionError(exportError)

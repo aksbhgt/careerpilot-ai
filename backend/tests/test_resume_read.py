@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 from pypdf import PdfReader
+from docx import Document
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
@@ -1021,6 +1022,89 @@ def test_export_without_saved_improvement_returns_conflict(setup):
 def test_export_requires_authentication(anonymous):
     client, db = anonymous
     response = client.get(f"{LIST_URL}/{uuid.uuid4()}/export.pdf")
+
+    assert response.status_code == 401
+    assert db.reads == []
+
+
+# ---------- saved improvement DOCX export ----------
+
+def test_export_returns_editable_saved_improvement_as_docx(setup):
+    client, db = setup
+    resume_id = upload(client, A)
+    db.rows[0]["improved"] = saved_improvement()
+
+    response = client.get(f"{LIST_URL}/{resume_id}/export.docx", headers=A)
+
+    assert response.status_code == 200
+    assert response.content.startswith(b"PK")
+    assert response.headers["content-type"].startswith(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    assert "attachment;" in response.headers["content-disposition"]
+    assert f"careerpilot-resume-{resume_id}.docx" in response.headers["content-disposition"]
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+    document = Document(BytesIO(response.content))
+    text = "\\n".join(paragraph.text for paragraph in document.paragraphs)
+
+    assert "Asha Rao" in text
+    assert "Python Developer" in text
+    assert "Professional Summary" in text
+    assert "BCA student with Python" in text
+    assert "Python" in text
+    assert "PostgreSQL" in text
+    assert "Review before submitting" in text
+    assert "Verify contact details" in text
+    assert "Internal editing summary" not in text
+
+    bullet_text = [
+        paragraph.text for paragraph in document.paragraphs
+        if paragraph.style.name == "List Bullet"
+    ]
+    assert "Python" in bullet_text
+    assert "PostgreSQL" in bullet_text
+    assert "Verify contact details before submitting." in bullet_text
+
+
+def test_docx_export_query_loads_only_improvement_for_verified_owner(setup):
+    client, db = setup
+    resume_id = upload(client, A)
+    db.rows[0]["improved"] = saved_improvement()
+
+    response = client.get(f"{LIST_URL}/{resume_id}/export.docx", headers=A)
+
+    assert response.status_code == 200
+    query = db.reads[-1]
+    assert query.columns == ["id", "improved"]
+    assert ("id", resume_id) in query.filters
+    assert ("user_id", "user-a") in query.filters
+
+
+def test_docx_export_does_not_disclose_another_users_resume(setup):
+    client, _ = setup
+    resume_id = upload(client, B)
+
+    response = client.get(f"{LIST_URL}/{resume_id}/export.docx", headers=A)
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
+
+
+def test_docx_export_without_saved_improvement_returns_conflict(setup):
+    client, _ = setup
+    resume_id = upload(client, A)
+
+    response = client.get(f"{LIST_URL}/{resume_id}/export.docx", headers=A)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "improvement_not_found"
+
+
+def test_docx_export_requires_authentication(anonymous):
+    client, db = anonymous
+    response = client.get(f"{LIST_URL}/{uuid.uuid4()}/export.docx")
 
     assert response.status_code == 401
     assert db.reads == []
