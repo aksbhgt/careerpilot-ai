@@ -88,8 +88,51 @@ async function request(path, { method = 'GET', body, auth = true, timeoutMs = DE
   return data
 }
 
+
+async function download(path, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const headers = {
+    Authorization: `Bearer ${await getAccessToken()}`,
+  }
+
+  let response
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    })
+  } catch (error) {
+    if (error.name === 'TimeoutError') {
+      throw new ApiError({
+        status: 0,
+        code: 'timeout',
+        message: 'The server took too long to respond. Please try again.',
+      })
+    }
+    throw new ApiError({
+      status: 0,
+      code: 'network_error',
+      message: "Can't reach the server. Check your internet connection and try again.",
+    })
+  }
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    const failure = data?.error
+    throw new ApiError({
+      status: response.status,
+      code: failure?.code ?? 'unknown_error',
+      message: failure?.message ?? 'Something went wrong. Please try again.',
+      details: failure?.details,
+    })
+  }
+
+  return response.blob()
+}
+
 export const api = {
   get: (path, options) => request(path, { ...options, method: 'GET' }),
+  download,
   post: (path, body, options) => request(path, { ...options, method: 'POST', body }),
   patch: (path, body, options) => request(path, { ...options, method: 'PATCH', body }),
   delete: (path, options) => request(path, { ...options, method: 'DELETE' }),

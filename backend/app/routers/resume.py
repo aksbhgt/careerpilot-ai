@@ -15,6 +15,7 @@ from app.ai.prompts import MAX_ROLE_CHARS, PromptInputError, clean_text
 from app.ai.resume import analyze_resume
 from app.ai.improve import improve_resume
 from app.ai.schemas import ImprovedResume, ResumeAnalysis
+from app.resume_export import build_resume_pdf
 
 from app.auth import CurrentUserDep
 from app.config import Settings, get_settings
@@ -34,6 +35,7 @@ from app.resume_store import (
     delete_resume_run,
     get_resume_plan,
     get_resume_run,
+    get_resume_improvement,
     list_resume_runs,
     save_resume_analysis,
     save_resume_improvement,
@@ -369,6 +371,64 @@ async def improve_saved_resume(
     return ResumeImprovementResponse(
         id=str(resume_id),
         improved=improvement,
+    )
+
+
+
+@router.get("/{resume_id:uuid}/export.pdf")
+async def export_improved_resume(
+    resume_id: UUID,
+    user: CurrentUserDep,
+    db=Depends(get_db),
+):
+    """Export only the saved improvement belonging to the current user."""
+    try:
+        row = await run_in_threadpool(
+            get_resume_improvement, db, user.id, str(resume_id)
+        )
+    except ResumeStoreError:
+        raise _database_problem(
+            "We couldn't load your improved resume. Please try again."
+        ) from None
+
+    if row is None:
+        raise _problem(404, "not_found", "Resume not found.")
+
+    if row.get("improved") is None:
+        raise _problem(
+            409,
+            "improvement_not_found",
+            "Improve this resume before exporting it.",
+        )
+
+    try:
+        improvement = ImprovedResume.model_validate(row["improved"])
+    except Exception:
+        log.exception("Saved resume improvement is invalid: run=%s", resume_id)
+        raise _problem(
+            500, "export_failed",
+            "The saved improvement could not be exported.",
+        ) from None
+
+    try:
+        pdf_bytes = await run_in_threadpool(build_resume_pdf, improvement)
+    except Exception:
+        log.exception("Resume PDF generation failed: run=%s", resume_id)
+        raise _problem(
+            500, "export_failed",
+            "The PDF could not be generated. Please try again.",
+        ) from None
+
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Cache-Control": _NO_STORE,
+            "Content-Disposition": (
+                f'attachment; filename="careerpilot-resume-{resume_id}.pdf"'
+            ),
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

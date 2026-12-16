@@ -114,6 +114,23 @@ def get_resume_run(
         raise ResumeStoreError from None
 
 
+
+def get_resume_improvement(db, user_id: str, resume_id: str) -> dict | None:
+    """Read only the saved improvement for a resume owned by this user."""
+    try:
+        result = (
+            db.table(TABLE)
+            .select("id,improved")
+            .eq("id", resume_id)
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        return result.data[0] if result.data else None
+    except Exception:
+        raise ResumeStoreError from None
+
+
 def delete_resume_run(db, user_id: str, resume_id: str) -> bool:
     """Delete only a resume owned by this user."""
     try:

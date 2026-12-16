@@ -1,11 +1,13 @@
 """Tests for GET /api/resume (list) and GET /api/resume/{id} (read)."""
 
 import logging
+from io import BytesIO
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
+from pypdf import PdfReader
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
@@ -930,3 +932,95 @@ def test_failed_regeneration_preserves_previous_improvement(improvement_setup):
     assert row["status"] == "extracted"
     assert len(db.usage) == 1
     assert db.usage[0][2] == "improve"
+
+
+# ---------- saved improvement PDF export ----------
+
+def saved_improvement():
+    return {
+        "target_role": "Python Developer",
+        "professional_title": "Asha Rao",
+        "sections": [
+            {
+                "heading": "Professional Summary",
+                "content": "BCA student with Python and database fundamentals.",
+                "bullets": [],
+            },
+            {
+                "heading": "Technical Skills",
+                "content": "",
+                "bullets": ["Python", "PostgreSQL"],
+            },
+        ],
+        "change_summary": ["Internal editing summary must not appear in the PDF."],
+        "verification_notes": ["Verify contact details before submitting."],
+    }
+
+
+def test_export_returns_saved_improvement_as_pdf(setup):
+    client, db = setup
+    resume_id = upload(client, A)
+    db.rows[0]["improved"] = saved_improvement()
+
+    response = client.get(f"{LIST_URL}/{resume_id}/export.pdf", headers=A)
+
+    assert response.status_code == 200
+    assert response.content.startswith(b"%PDF")
+    assert response.headers["content-type"] == "application/pdf"
+    assert "attachment;" in response.headers["content-disposition"]
+    assert f"careerpilot-resume-{resume_id}.pdf" in response.headers["content-disposition"]
+    assert response.headers["cache-control"] == "private, no-store"
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+    pdf = PdfReader(BytesIO(response.content))
+    text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+
+    assert "Asha Rao" in text
+    assert "Python Developer" in text
+    assert "Professional Summary" in text
+    assert "PostgreSQL" in text
+    assert "Review before submitting" in text
+    assert "Verify contact details" in text
+    assert "Internal editing summary" not in text
+
+
+def test_export_query_loads_only_improvement_for_verified_owner(setup):
+    client, db = setup
+    resume_id = upload(client, A)
+    db.rows[0]["improved"] = saved_improvement()
+
+    response = client.get(f"{LIST_URL}/{resume_id}/export.pdf", headers=A)
+
+    assert response.status_code == 200
+    query = db.reads[-1]
+    assert query.columns == ["id", "improved"]
+    assert ("id", resume_id) in query.filters
+    assert ("user_id", "user-a") in query.filters
+
+
+def test_export_does_not_disclose_another_users_resume(setup):
+    client, _ = setup
+    resume_id = upload(client, B)
+
+    response = client.get(f"{LIST_URL}/{resume_id}/export.pdf", headers=A)
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
+
+
+def test_export_without_saved_improvement_returns_conflict(setup):
+    client, _ = setup
+    resume_id = upload(client, A)
+
+    response = client.get(f"{LIST_URL}/{resume_id}/export.pdf", headers=A)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "improvement_not_found"
+
+
+def test_export_requires_authentication(anonymous):
+    client, db = anonymous
+    response = client.get(f"{LIST_URL}/{uuid.uuid4()}/export.pdf")
+
+    assert response.status_code == 401
+    assert db.reads == []

@@ -66,6 +66,33 @@ export default function ResumeImprovement({ resume, improvement, onImproved }) {
   const [role, setRole] = useState(improvement?.target_role || '')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState(null)
+
+  async function handleExport() {
+    if (exporting || !improvement) return
+
+    setExporting(true)
+    setExportError(null)
+
+    try {
+      const blob = await api.download(
+        `/api/resume/${resume.id}/export.pdf`,
+      )
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `careerpilot-resume-${resume.id}.pdf`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (err) {
+      setExportError(err)
+    } finally {
+      setExporting(false)
+    }
+  }
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -125,6 +152,21 @@ export default function ResumeImprovement({ resume, improvement, onImproved }) {
           )}
         </div>
       </form>
+
+      {improvement && (
+        <div className="mt-6">
+          <Button type="button" disabled={exporting} onClick={handleExport}>
+            {exporting ? 'Preparing PDF…' : 'Export PDF'}
+          </Button>
+          {exportError && (
+            <div className="mt-3">
+              {isSessionError(exportError)
+                ? <SessionExpiredNotice />
+                : <Alert>{errorMessage(exportError)}</Alert>}
+            </div>
+          )}
+        </div>
+      )}
 
       <ImprovementReport improvement={improvement} />
     </section>
