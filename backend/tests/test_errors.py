@@ -47,6 +47,17 @@ def test_cors_allows_frontend_origin(client):
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
 
 
+
+def test_cors_exposes_retry_after_header(client):
+    response = client.get(
+        "/api/me",
+        headers={"Origin": "http://localhost:5173"},
+    )
+    assert response.status_code == 401
+    assert "retry-after" in response.headers.get(
+        "access-control-expose-headers", ""
+    ).lower()
+
 def test_cors_blocks_other_origins(client):
     response = client.options(
         "/api/me",
