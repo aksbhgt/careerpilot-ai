@@ -7,6 +7,7 @@ import pytest
 
 from app import usage
 from app.usage import (
+    KIND_ANALYZE,
     KIND_EVALUATE,
     KIND_GENERATE,
     DailyLimitReached,
@@ -104,6 +105,8 @@ def test_limits_match_the_approved_plan():
     assert daily_limit("free", KIND_EVALUATE) == 20
     assert daily_limit("premium", KIND_GENERATE) == 10
     assert daily_limit("premium", KIND_EVALUATE) == 40
+    assert daily_limit("free", KIND_ANALYZE) == 5
+    assert daily_limit("premium", KIND_ANALYZE) == 10
 
 
 def test_unknown_plan_gets_free_limits():
@@ -112,7 +115,7 @@ def test_unknown_plan_gets_free_limits():
 
 def test_unknown_kind_is_rejected():
     with pytest.raises(ValueError):
-        daily_limit("free", "analyze")
+        daily_limit("free", "unknown_kind")
 
 
 def test_free_user_is_stopped_at_the_limit(db):
@@ -138,6 +141,7 @@ def test_kinds_are_counted_separately(db):
     for _ in range(5):
         reserve(db, "u1", KIND_GENERATE)
     assert reserve(db, "u1", KIND_EVALUATE).limit == 20
+    assert reserve(db, "u1", KIND_ANALYZE).limit == 5
 
 
 def test_users_are_isolated(db):
@@ -271,9 +275,10 @@ def test_quota_sql_functions_are_service_role_only():
         assert f"grant execute on function public.{fn} to service_role" in sql
 
 
-def test_quota_sql_only_accepts_the_two_ai_kinds():
+def test_quota_sql_accepts_supported_kinds():
     sql = _sql("ai_quota.sql")
-    assert "'interview_generate', 'interview_evaluate'" in sql
+    assert "interview_generate', 'interview_evaluate', 'analyze" in sql
+    assert "and kind in ('interview_generate', 'interview_evaluate', 'analyze')" in sql
     assert "'analyze', 'improve', 'interview'," in sql
 
 

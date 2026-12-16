@@ -95,3 +95,58 @@ def parse_questions(data: dict, expected: int) -> list[GeneratedQuestion]:
 
 def parse_evaluation(data: dict) -> AnswerEvaluation:
     return AnswerEvaluation.model_validate(data)
+
+
+# ---------- Resume analysis ----------
+
+class SectionAssessment(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    section: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]
+    status: Literal["strong", "adequate", "needs_work", "missing"]
+    feedback: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class ResumeAnalysis(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    ats_score: int = Field(ge=0, le=100)
+    summary: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=600)]
+    section_assessments: list[SectionAssessment] = Field(min_length=3, max_length=8)
+    strengths: list[Point] = Field(max_length=6)
+    weaknesses: list[Point] = Field(max_length=6)
+    missing_keywords: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]] = Field(max_length=10)
+    recommendations: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]] = Field(min_length=3, max_length=8)
+
+
+RESUME_ANALYSIS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "ats_score": {"type": "integer", "minimum": 0, "maximum": 100},
+        "summary": {"type": "string"},
+        "section_assessments": {
+            "type": "array", "minItems": 3, "maxItems": 8,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "section": {"type": "string"},
+                    "status": {"type": "string", "enum": ["strong", "adequate", "needs_work", "missing"]},
+                    "feedback": {"type": "string"},
+                },
+                "required": ["section", "status", "feedback"],
+            },
+        },
+        "strengths": {"type": "array", "maxItems": 6, "items": {"type": "string"}},
+        "weaknesses": {"type": "array", "maxItems": 6, "items": {"type": "string"}},
+        "missing_keywords": {"type": "array", "maxItems": 10, "items": {"type": "string"}},
+        "recommendations": {"type": "array", "minItems": 3, "maxItems": 8, "items": {"type": "string"}},
+    },
+    "required": [
+        "ats_score", "summary", "section_assessments", "strengths",
+        "weaknesses", "missing_keywords", "recommendations",
+    ],
+}
+
+
+def parse_resume_analysis(data: dict) -> ResumeAnalysis:
+    return ResumeAnalysis.model_validate(data)

@@ -11,7 +11,7 @@ import Alert from '../Alert'
 import Button from '../Button'
 import SessionExpiredNotice from './SessionExpiredNotice'
 
-function Row({ item, onDelete }) {
+function Row({ item, onDelete, onAnalyze }) {
   const type = fileTypeLabel(item.file_type)
   const when = formatDateTime(item.created_at)
   return (
@@ -33,6 +33,7 @@ function Row({ item, onDelete }) {
           </span>
         </p>
       </div>
+      <Button variant="secondary" onClick={() => onAnalyze(item)}>Analyse</Button>
       <Button variant="secondary" aria-label={`Delete ${type} resume uploaded ${when}`} onClick={() => onDelete(item)}>
         Delete
       </Button>
@@ -40,7 +41,7 @@ function Row({ item, onDelete }) {
   )
 }
 
-export default function ResumeList({ state, onRetry, onDelete }) {
+export default function ResumeList({ state, onRetry, onDelete, onAnalyze }) {
   const { status, items, error } = state
   const count = items.length
 
@@ -88,7 +89,7 @@ export default function ResumeList({ state, onRetry, onDelete }) {
           ) : (
             <ul className="mt-6 divide-y divide-line">
               {items.map((item) => (
-                <Row key={item.id} item={item} onDelete={onDelete} />
+                <Row key={item.id} item={item} onDelete={onDelete} onAnalyze={onAnalyze} />
               ))}
             </ul>
           )}

@@ -80,7 +80,7 @@ declare
   v_used integer;
   v_id bigint;
 begin
-  if p_kind not in ('interview_generate', 'interview_evaluate') then
+  if p_kind not in ('interview_generate', 'interview_evaluate', 'analyze') then
     raise exception 'invalid usage kind';
   end if;
   if p_limit is null or p_limit < 0 then
@@ -138,7 +138,7 @@ begin
   delete from public.usage_log
   where id = p_id
     and user_id = p_user_id
-    and kind in ('interview_generate', 'interview_evaluate');
+    and kind in ('interview_generate', 'interview_evaluate', 'analyze');
   return found;
 end;
 $$;

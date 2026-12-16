@@ -9,6 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import get_settings
+from app.ai.client import AiError
+from app.ai.deps import get_ai_client
+from app.ai.schemas import ResumeAnalysis
 from app.db import get_db
 from app.main import create_app
 
@@ -40,6 +43,11 @@ class Query:
 
     def delete(self):
         self.operation = "delete"
+        return self
+
+    def update(self, values):
+        self.operation = "update"
+        self.updated_values = dict(values)
         return self
 
     def select(self, columns):
@@ -87,6 +95,10 @@ class Query:
             for row in matches:
                 self.db.rows.remove(row)
 
+        if self.operation == "update":
+            for row in matches:
+                row.update(self.updated_values)
+
         if self.order_by:
             matches.sort(
                 key=lambda row: row[self.order_by[0]],
@@ -106,11 +118,45 @@ class Query:
 
 
 class RPC:
-    def __init__(self, db, args):
+    def __init__(self, db, args, name="create_resume_run_with_limit"):
         self.db = db
         self.args = args
+        self.name = name
 
     def execute(self):
+        if self.name == "reserve_ai_usage":
+            user_id = self.args["p_user_id"]
+            kind = self.args["p_kind"]
+            used = sum(
+                1 for item in self.db.usage
+                if item[1] == user_id and item[2] == kind
+            )
+            limit = self.args["p_limit"]
+            if used >= limit:
+                return SimpleNamespace(data={
+                    "reserved": False, "limit": limit, "used": used,
+                    "resets_at": "2026-12-17T00:00:00+05:30",
+                })
+            rid = self.db.next_usage
+            self.db.next_usage += 1
+            self.db.usage.append((rid, user_id, kind))
+            return SimpleNamespace(data={
+                "reserved": True, "id": rid, "limit": limit,
+                "used": used + 1,
+                "resets_at": "2026-12-17T00:00:00+05:30",
+            })
+
+        if self.name == "release_ai_usage":
+            before = len(self.db.usage)
+            self.db.usage = [
+                item for item in self.db.usage
+                if not (
+                    item[0] == self.args["p_id"]
+                    and item[1] == self.args["p_user_id"]
+                )
+            ]
+            return SimpleNamespace(data=len(self.db.usage) < before)
+
         if self.db.fail:
             raise RuntimeError(f"RPC failed ({MARKER})")
 
@@ -147,6 +193,8 @@ class ReadableFakeDB:
         self.fail = fail
         self._tick = 0
         self.plans = {}
+        self.usage = []
+        self.next_usage = 1
 
     def next_timestamp(self):
         self._tick += 1
@@ -160,8 +208,12 @@ class ReadableFakeDB:
         return Query(self, name)
 
     def rpc(self, name, args):
-        assert name == "create_resume_run_with_limit"
-        return RPC(self, args)
+        assert name in {
+            "create_resume_run_with_limit",
+            "reserve_ai_usage",
+            "release_ai_usage",
+        }
+        return RPC(self, args, name)
 
     @property
     def reads(self):
@@ -434,3 +486,255 @@ def test_premium_plan_allows_fifty_resumes(setup):
     assert len(ids) == 50
     blocked = post(client, GOOD_PDF, headers=A)
     assert blocked.status_code == 409
+
+
+# ---------- AI resume analysis ----------
+
+ANALYSIS_DATA = {
+    "ats_score": 78,
+    "summary": "A relevant early-career resume with useful project evidence.",
+    "section_assessments": [
+        {"section": "Education", "status": "strong", "feedback": "Clearly presented."},
+        {"section": "Skills", "status": "adequate", "feedback": "Add role-specific detail."},
+        {"section": "Projects", "status": "strong", "feedback": "Projects show practical work."},
+        {"section": "Experience", "status": "missing", "feedback": "No experience section was found."},
+    ],
+    "strengths": ["Relevant technical projects"],
+    "weaknesses": ["Limited quantified outcomes"],
+    "missing_keywords": ["REST API"],
+    "recommendations": [
+        "Add measurable outcomes to project descriptions.",
+        "Group technical skills by category.",
+        "Include relevant role-specific keywords where supported by your experience.",
+    ],
+}
+
+
+@pytest.fixture
+def analysis_setup(setup, monkeypatch):
+    from app.routers import resume as resume_router
+
+    client, db = setup
+    calls = []
+
+    def fake_analysis(ai, *, role, resume_text):
+        calls.append((role, resume_text))
+        if getattr(fake_analysis, "error", None):
+            raise fake_analysis.error
+        return ResumeAnalysis.model_validate(ANALYSIS_DATA)
+
+    monkeypatch.setattr(resume_router, "analyze_resume", fake_analysis)
+    client.app.dependency_overrides[get_ai_client] = lambda: object()
+    yield client, db, calls, fake_analysis
+    client.app.dependency_overrides.pop(get_ai_client, None)
+
+
+def test_resume_analysis_saves_report_and_returns_no_resume_text(analysis_setup):
+    client, db, calls, _ = analysis_setup
+    run_id = upload(client, A, make_pdf([[MARKER, *SAMPLE_LINES]]))
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["id"] == run_id
+    assert body["status"] == "analyzed"
+    assert body["target_role"] == "Python Developer"
+    assert body["ats_score"] == 78
+    assert body["analysis"]["summary"] == ANALYSIS_DATA["summary"]
+    assert MARKER not in response.text
+    assert response.headers["cache-control"] == "private, no-store"
+
+    row = next(row for row in db.rows if row["id"] == run_id)
+    assert row["target_role"] == "Python Developer"
+    assert row["ats_score"] == 78
+    assert row["status"] == "analyzed"
+    assert row["analysis"]["ats_score"] == 78
+    assert len(calls) == 1
+    assert MARKER in calls[0][1]
+    assert len(db.usage) == 1
+
+
+def test_saved_analysis_is_available_from_resume_detail(analysis_setup):
+    client, _, _, _ = analysis_setup
+    run_id = upload(client, A)
+    analysed = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Backend Developer"},
+    )
+    assert analysed.status_code == 200
+
+    response = client.get(f"{LIST_URL}/{run_id}", headers=A)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ats_score"] == 78
+    assert body["target_role"] == "Backend Developer"
+    assert body["analysis"]["summary"] == ANALYSIS_DATA["summary"]
+    assert "text" not in body and "resume_text" not in body
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_resume_analysis_does_not_add_report_to_list_items(analysis_setup):
+    client, _, _, _ = analysis_setup
+    run_id = upload(client, A)
+    assert client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Backend Developer"},
+    ).status_code == 200
+
+    item = client.get(LIST_URL, headers=A).json()["items"][0]
+    assert item["id"] == run_id
+    assert set(item) == SUMMARY_KEYS
+    assert "analysis" not in item and "ats_score" not in item
+
+
+def test_resume_analysis_cannot_access_another_users_resume(analysis_setup):
+    client, db, calls, _ = analysis_setup
+    run_id = upload(client, B)
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert response.status_code == 404
+    assert calls == []
+    assert db.usage == []
+    assert next(row for row in db.rows if row["id"] == run_id)["status"] == "extracted"
+
+
+def test_resume_analysis_rejects_invalid_role_before_quota(analysis_setup):
+    client, db, calls, _ = analysis_setup
+    run_id = upload(client, A)
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": " "},
+    )
+
+    assert response.status_code == 422
+    assert calls == []
+    assert db.usage == []
+
+
+def test_non_resume_document_is_rejected_before_ai_and_quota(analysis_setup):
+    client, db, calls, _ = analysis_setup
+    non_resume = make_pdf([[
+        "Government of West Bengal",
+        "E-Ration Card",
+        "Public Distribution System",
+        "Fair Price Shop",
+        "Name: Asha Rao",
+        "Family ID: 12345",
+        "Household Members",
+    ]])
+    run_id = upload(client, A, non_resume)
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_document"
+    assert calls == []
+    assert db.usage == []
+    row = next(row for row in db.rows if row["id"] == run_id)
+    assert row["status"] == "extracted"
+    assert row.get("analysis") is None
+
+
+def test_rejected_reanalysis_preserves_previous_report(analysis_setup):
+    client, db, calls, _ = analysis_setup
+    run_id = upload(client, A)
+
+    first = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+    assert first.status_code == 200
+
+    row = next(row for row in db.rows if row["id"] == run_id)
+    previous_analysis = row["analysis"].copy()
+    previous_role = row["target_role"]
+    previous_score = row["ats_score"]
+
+    row["resume_text"] = (
+        "Government of West Bengal E-Ration Card "
+        "Public Distribution System Fair Price Shop "
+        "Name: Asha Rao Family ID: 12345 Household Members"
+    )
+
+    rejected = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Data Analyst"},
+    )
+
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "invalid_document"
+    assert len(calls) == 1
+    assert len(db.usage) == 1
+
+    assert row["analysis"] == previous_analysis
+    assert row["target_role"] == previous_role
+    assert row["ats_score"] == previous_score
+    assert row["status"] == "analyzed"
+
+
+def test_resume_analysis_quota_exhaustion_skips_ai(analysis_setup):
+    client, db, calls, _ = analysis_setup
+    run_id = upload(client, A)
+    db.usage.extend((i, "user-a", "analyze") for i in range(1, 6))
+    db.next_usage = 6
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "daily_limit_reached"
+    assert calls == []
+    assert len(db.usage) == 5
+
+
+def test_failed_reanalysis_preserves_previous_successful_report(analysis_setup):
+    client, db, _, fake_analysis = analysis_setup
+    run_id = upload(client, A)
+
+    first = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+    assert first.status_code == 200
+    previous = next(row for row in db.rows if row["id"] == run_id)["analysis"].copy()
+
+    fake_analysis.error = AiError("ai_unavailable", "private provider detail")
+    failed = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Data Analyst"},
+    )
+
+    row = next(row for row in db.rows if row["id"] == run_id)
+    assert failed.status_code == 503
+    assert "private provider detail" not in failed.text
+    assert row["analysis"] == previous
+    assert row["ats_score"] == 78
+    assert row["target_role"] == "Python Developer"
+    assert row["status"] == "analyzed"
+    assert len(db.usage) == 1  # Failed reservation was released.

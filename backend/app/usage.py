@@ -21,13 +21,18 @@ log = logging.getLogger(__name__)
 
 KIND_GENERATE = "interview_generate"
 KIND_EVALUATE = "interview_evaluate"
+KIND_ANALYZE = "analyze"
 
 DAILY_LIMITS = {
-    "free": {KIND_GENERATE: 5, KIND_EVALUATE: 20},
-    "premium": {KIND_GENERATE: 10, KIND_EVALUATE: 40},
+    "free": {KIND_GENERATE: 5, KIND_EVALUATE: 20, KIND_ANALYZE: 5},
+    "premium": {KIND_GENERATE: 10, KIND_EVALUATE: 40, KIND_ANALYZE: 10},
 }
 
-_NOUN = {KIND_GENERATE: "question sets", KIND_EVALUATE: "answer reviews"}
+_NOUN = {
+    KIND_GENERATE: "question sets",
+    KIND_EVALUATE: "answer reviews",
+    KIND_ANALYZE: "resume analyses",
+}
 
 
 class UsageStoreError(Exception):
@@ -70,22 +75,27 @@ def _parse_time(value) -> datetime | None:
         return None
 
 
-def reserve(db, user_id: str, kind: str) -> Reservation:
-    """Reserve one unit of today's quota, or raise DailyLimitReached.
 
-    The plan comes from the database, never from the request.
-    """
+def reserve(db, user_id: str, kind: str) -> Reservation:
+    """Reserve one unit of today's quota, or raise a safe database error."""
     try:
-        limit = daily_limit(get_resume_plan(db, user_id), kind)
-        data = _row(
+        plan = get_resume_plan(db, user_id)
+    except Exception:
+        log.exception("AI quota plan lookup failed")
+        raise UsageStoreError from None
+
+    try:
+        limit = daily_limit(plan, kind)
+        result = (
             db.rpc(
                 "reserve_ai_usage",
                 {"p_user_id": user_id, "p_kind": kind, "p_limit": limit},
             )
             .execute()
-            .data
         )
+        data = _row(result.data)
     except Exception:
+        log.exception("AI quota reservation RPC failed")
         raise UsageStoreError from None
 
     if not data.get("reserved"):
@@ -99,6 +109,7 @@ def reserve(db, user_id: str, kind: str) -> Reservation:
             used=int(data.get("used", 0)),
         )
     except (KeyError, TypeError, ValueError):
+        log.error("AI quota reservation returned an invalid response")
         raise UsageStoreError from None
 
 

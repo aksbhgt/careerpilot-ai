@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import Alert from '../../components/Alert'
 import ConfirmDialog from '../../components/dashboard/ConfirmDialog'
 import ResumeList from '../../components/dashboard/ResumeList'
+import ResumeAnalysis from '../../components/dashboard/ResumeAnalysis'
 import ResumeUpload from '../../components/dashboard/ResumeUpload'
 import SessionExpiredNotice from '../../components/dashboard/SessionExpiredNotice'
 import { useResumes } from '../../hooks/useResumes'
@@ -16,6 +17,7 @@ export default function Resume() {
   const [deleting, setDeleting] = useState(false)
   const [deleteError, setDeleteError] = useState(null)
   const [notice, setNotice] = useState('')
+  const [activeResume, setActiveResume] = useState(null)
 
   function askToDelete(item) {
     setNotice('')
@@ -56,13 +58,25 @@ export default function Resume() {
     <>
       <h1 className="text-3xl sm:text-4xl">Resume</h1>
       <p className="mt-3 max-w-prose text-lg text-ink-soft">
-        Upload your resume and manage the ones you saved. Analysis and improvements are coming next.
+        Upload your resume, analyse it for a target role, and manage your saved reports.
       </p>
 
       <div className="mt-8 space-y-6">
         <ResumeUpload onChanged={resumes.reload} />
         {notice && <Alert tone="success">{notice}</Alert>}
-        <ResumeList state={resumes} onRetry={resumes.retry} onDelete={askToDelete} />
+        {activeResume && (
+          <ResumeAnalysis
+            key={activeResume.id}
+            resume={activeResume}
+            onClose={() => setActiveResume(null)}
+          />
+        )}
+        <ResumeList
+          state={resumes}
+          onRetry={resumes.retry}
+          onDelete={askToDelete}
+          onAnalyze={setActiveResume}
+        />
       </div>
 
       <ConfirmDialog

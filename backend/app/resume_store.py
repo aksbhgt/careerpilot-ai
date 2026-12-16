@@ -6,6 +6,7 @@ STATUS_EXTRACTED = "extracted"
 
 SUMMARY_COLUMNS = "id,file_type,page_count,status,created_at"
 DETAIL_COLUMNS = SUMMARY_COLUMNS + ",resume_text"
+ANALYSIS_COLUMNS = SUMMARY_COLUMNS + ",target_role,ats_score,analysis"
 
 
 class ResumeStoreError(Exception):
@@ -90,12 +91,18 @@ def list_resume_runs(db, user_id: str, limit: int) -> list[dict]:
 
 
 def get_resume_run(
-    db, user_id: str, resume_id: str, include_text: bool = False
+    db, user_id: str, resume_id: str,
+    include_text: bool = False, include_analysis: bool = False,
 ) -> dict | None:
     try:
+        columns = (
+            DETAIL_COLUMNS if include_text
+            else ANALYSIS_COLUMNS if include_analysis
+            else SUMMARY_COLUMNS
+        )
         result = (
             db.table(TABLE)
-            .select(DETAIL_COLUMNS if include_text else SUMMARY_COLUMNS)
+            .select(columns)
             .eq("id", resume_id)
             .eq("user_id", user_id)
             .limit(1)
@@ -112,6 +119,30 @@ def delete_resume_run(db, user_id: str, resume_id: str) -> bool:
         result = (
             db.table(TABLE)
             .delete()
+            .eq("id", resume_id)
+            .eq("user_id", user_id)
+            .select("id")
+            .execute()
+        )
+        return bool(result.data)
+    except Exception:
+        raise ResumeStoreError from None
+
+
+
+def save_resume_analysis(
+    db, user_id: str, resume_id: str, role: str, analysis
+) -> bool:
+    """Atomically save a validated report, scoped to its verified owner."""
+    try:
+        result = (
+            db.table(TABLE)
+            .update({
+                "target_role": role,
+                "ats_score": analysis.ats_score,
+                "analysis": analysis.model_dump(),
+                "status": "analyzed",
+            })
             .eq("id", resume_id)
             .eq("user_id", user_id)
             .select("id")
