@@ -12,6 +12,10 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 STAGING_ENV_FILE = BACKEND_DIR / ".env.staging"
 STAGING_TESTS_DIR = BACKEND_DIR / "staging_tests"
 
+# Ensure backend modules are importable when this script is run directly.
+if str(BACKEND_DIR) not in sys.path:
+    sys.path.insert(0, str(BACKEND_DIR))
+
 
 def _load_staging_environment() -> str:
     if not STAGING_ENV_FILE.is_file():

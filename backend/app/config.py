@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,8 +31,9 @@ class Settings(BaseSettings):
     @classmethod
     def _clean_supabase_url(cls, v: str) -> str:
         v = v.strip().rstrip("/")
-        if not v.startswith(("https://", "http://")):
-            raise ValueError("SUPABASE_URL must start with https://")
+        parsed = urlparse(v)
+        if parsed.scheme != "https" or not parsed.hostname:
+            raise ValueError("SUPABASE_URL must be a valid HTTPS URL")
         return v
 
     @field_validator("supabase_secret_key")
@@ -50,7 +52,8 @@ class Settings(BaseSettings):
     @classmethod
     def _clean_origin(cls, v: str) -> str:
         # CORS compares origins exactly, so a trailing slash would break it.
-        return v.strip().rstrip("/")
+        v = v.strip().rstrip("/")
+        return v
 
     @property
     def is_production(self) -> bool:
