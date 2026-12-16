@@ -78,4 +78,13 @@ def get_current_user(
 
 
 # Use in routes:  user: CurrentUserDep
-CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
+def get_rate_limited_user(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> CurrentUser:
+    from app.rate_limit import enforce_user_rate_limit
+
+    enforce_user_rate_limit(user.id)
+    return user
+
+
+CurrentUserDep = Annotated[CurrentUser, Depends(get_rate_limited_user)]

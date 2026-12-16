@@ -93,3 +93,28 @@ def test_jwks_unreachable_is_503(client, make_token, monkeypatch):
             "message": "Authentication service unavailable",
         }
     }
+
+def test_invalid_token_does_not_consume_rate_limit(client, monkeypatch):
+    from app import rate_limit
+    from unittest.mock import Mock
+
+    consume = Mock()
+    monkeypatch.setattr(rate_limit, "enforce_user_rate_limit", consume)
+
+    response = client.get("/api/me", headers=bearer("not.a.jwt"))
+
+    assert response.status_code == 401
+    consume.assert_not_called()
+
+
+def test_verified_user_consumes_rate_limit(client, make_token, user, monkeypatch):
+    from app import rate_limit
+    from unittest.mock import Mock
+
+    consume = Mock()
+    monkeypatch.setattr(rate_limit, "enforce_user_rate_limit", consume)
+
+    response = client.get("/api/me", headers=bearer(make_token()))
+
+    assert response.status_code == 200
+    consume.assert_called_once_with(user["id"])

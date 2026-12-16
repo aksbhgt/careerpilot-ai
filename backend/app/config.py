@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Always load backend/.env, no matter which directory the app is started from.
@@ -23,9 +23,42 @@ class Settings(BaseSettings):
     ai_timeout_s: float = Field(default=25.0, ge=5, le=60)
     ai_max_concurrency: int = Field(default=2, ge=1, le=8)
 
+    # Shared API rate limiting (Upstash Redis REST)
+    rate_limit_enabled: bool = False
+    rate_limit_requests_per_minute: int = Field(default=60, ge=1, le=1000)
+    upstash_redis_rest_url: str | None = None
+    upstash_redis_rest_token: SecretStr | None = None
+
     # CORS and uploads
     frontend_origin: str = "http://localhost:5173"
     max_upload_mb: int = Field(default=2, ge=1, le=10)
+
+    @model_validator(mode="after")
+    def _validate_rate_limit_config(self):
+        has_url = bool(self.upstash_redis_rest_url)
+        has_token = self.upstash_redis_rest_token is not None
+
+        if has_url != has_token:
+            raise ValueError(
+                "UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN "
+                "must be configured together"
+            )
+
+        if self.rate_limit_enabled and not (has_url and has_token):
+            raise ValueError(
+                "Rate limiting is enabled but Upstash credentials are missing"
+            )
+
+        if has_url:
+            url = self.upstash_redis_rest_url.strip().rstrip("/")
+            parsed = urlparse(url)
+            if parsed.scheme != "https" or not parsed.hostname:
+                raise ValueError(
+                    "UPSTASH_REDIS_REST_URL must be a valid HTTPS URL"
+                )
+            self.upstash_redis_rest_url = url
+
+        return self
 
     @field_validator("supabase_url")
     @classmethod
