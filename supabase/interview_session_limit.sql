@@ -27,6 +27,16 @@ begin
     pg_catalog.hashtextextended(p_user_id::text, 0)
   );
 
+  -- Defense in depth: the linked resume must belong to this user.
+  if p_resume_id is not null and not exists (
+    select 1
+    from public.resume_runs r
+    where r.id = p_resume_id
+      and r.user_id = p_user_id
+  ) then
+    raise exception 'Resume not found';
+  end if;
+
   select coalesce(
     (select p.plan from public.profiles p where p.id = p_user_id),
     'free'

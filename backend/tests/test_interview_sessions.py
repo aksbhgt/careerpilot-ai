@@ -133,6 +133,13 @@ class FakeDb:
                 with db.lock:
                     if name == "create_interview_session_with_limit":
                         owner = params["p_user_id"]
+                        resume_id = params["p_resume_id"]
+                        if resume_id is not None and not any(
+                            r["id"] == resume_id and r["user_id"] == owner
+                            for r in db.tables.get("resume_runs", [])
+                        ):
+                            raise RuntimeError("Resume not found")
+
                         plan = next(
                             (p["plan"] for p in db.tables.get("profiles", []) if p["id"] == owner),
                             "free",
@@ -494,6 +501,29 @@ def test_another_users_resume_looks_exactly_like_a_missing_one(env, api):
     assert other.status_code == missing.status_code == 404
     assert other.json() == missing.json()
     assert env.ai.calls == [] and env.db.usage == [] and env.db.sessions() == []
+
+
+@pytest.mark.parametrize("resume_owner", [USER_B, None])
+def test_session_rpc_rejects_resume_not_owned_by_user(env, resume_owner):
+    resume_id = str(uuid.uuid4())
+    if resume_owner is not None:
+        env.db.resume(resume_owner)
+        resume_id = env.db.tables["resume_runs"][-1]["id"]
+
+    params = {
+        "p_user_id": USER_A,
+        "p_target_role": "Data Analyst",
+        "p_level": "fresher",
+        "p_focus": "mixed",
+        "p_resume_id": resume_id,
+        "p_question_count": 2,
+        "p_questions": [],
+    }
+
+    with pytest.raises(RuntimeError, match="Resume not found"):
+        env.db.rpc("create_interview_session_with_limit", params).execute()
+
+    assert env.db.sessions() == []
 
 
 # ---------- limits ----------
