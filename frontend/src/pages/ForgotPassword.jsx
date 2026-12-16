@@ -18,13 +18,18 @@ export default function ForgotPassword() {
     event.preventDefault()
     setSubmitting(true)
     setError('')
-    const { error: resetError } = await requestPasswordReset(email.trim())
-    setSubmitting(false)
-    if (resetError) {
-      setError(authErrorMessage(resetError))
-      return
+    try {
+      const { error: resetError } = await requestPasswordReset(email.trim())
+      if (resetError) {
+        setError(authErrorMessage(resetError))
+        return
+      }
+      setSentTo(email.trim())
+    } catch (err) {
+      setError(authErrorMessage(err))
+    } finally {
+      setSubmitting(false)
     }
-    setSentTo(email.trim())
   }
 
   if (sentTo) {

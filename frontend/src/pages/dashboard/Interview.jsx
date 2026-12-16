@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { api } from '../../lib/api'
 
+// Keep AI-dependent actions unavailable until a zero-cost, privacy-acceptable provider exists.
+const AI_AVAILABLE = false
+
 const initialForm = {
   role: '',
   level: 'fresher',
@@ -207,6 +210,7 @@ export default function Interview() {
 
   async function createSession(event) {
     event.preventDefault()
+    if (!AI_AVAILABLE) return
     setError('')
     setNotice('')
     setCreating(true)
@@ -243,7 +247,7 @@ export default function Interview() {
 
   async function submitAnswer(event) {
     event.preventDefault()
-    if (!session || !nextQuestion || !answer.trim()) return
+    if (!AI_AVAILABLE || !session || !nextQuestion || !answer.trim()) return
 
     setError('')
     setNotice('')
@@ -288,8 +292,8 @@ export default function Interview() {
         role="status"
         className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
       >
-        AI features are unavailable right now. Saved sessions can still be reviewed, but starting a
-        session or submitting an answer will return an unavailable error.
+        AI features are unavailable right now. Saved sessions can still be reviewed. Starting
+        sessions and submitting answers are disabled until AI becomes available.
       </div>
 
       {error && (
@@ -400,7 +404,7 @@ export default function Interview() {
 
                 <button
                   type="submit"
-                  disabled={creating || !form.role.trim()}
+                  disabled={!AI_AVAILABLE || creating || !form.role.trim()}
                   className="inline-flex min-h-12 items-center justify-center rounded-xl bg-ink px-6 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {creating ? 'Generating questions…' : 'Start interview'}
@@ -519,7 +523,7 @@ export default function Interview() {
                       </span>
                       <button
                         type="submit"
-                        disabled={submitting || !answer.trim()}
+                        disabled={!AI_AVAILABLE || submitting || !answer.trim()}
                         className="inline-flex min-h-11 items-center justify-center rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {submitting ? 'Evaluating answer…' : 'Submit answer'}

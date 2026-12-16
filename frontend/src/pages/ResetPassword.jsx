@@ -26,13 +26,18 @@ export default function ResetPassword() {
       return
     }
     setSubmitting(true)
-    const { error: updateError } = await updatePassword(password)
-    setSubmitting(false)
-    if (updateError) {
-      setError(authErrorMessage(updateError))
-      return
+    try {
+      const { error: updateError } = await updatePassword(password)
+      if (updateError) {
+        setError(authErrorMessage(updateError))
+        return
+      }
+      setDone(true)
+    } catch (err) {
+      setError(authErrorMessage(err))
+    } finally {
+      setSubmitting(false)
     }
-    setDone(true)
   }
 
   if (done) {

@@ -20,19 +20,24 @@ export default function Signup() {
     event.preventDefault()
     setSubmitting(true)
     setError('')
-    const { error: signUpError } = await signUp({
-      fullName: fullName.trim(),
-      email: email.trim(),
-      password,
-    })
-    setSubmitting(false)
-    if (signUpError) {
-      setError(authErrorMessage(signUpError))
-      return
+    try {
+      const { error: signUpError } = await signUp({
+        fullName: fullName.trim(),
+        email: email.trim(),
+        password,
+      })
+      if (signUpError) {
+        setError(authErrorMessage(signUpError))
+        return
+      }
+      // With email confirmation on there is no session yet, so ask them to check their inbox.
+      // With it off, the session arrives and the guest route moves them to the dashboard.
+      setSentTo(email.trim())
+    } catch (err) {
+      setError(authErrorMessage(err))
+    } finally {
+      setSubmitting(false)
     }
-    // With email confirmation on there is no session yet, so ask them to check their inbox.
-    // With it off, the session arrives and the guest route moves them to the dashboard.
-    setSentTo(email.trim())
   }
 
   if (sentTo) {

@@ -13,6 +13,7 @@ export default function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [resending, setResending] = useState(false)
   const [error, setError] = useState(null)
   const location = useLocation()
   const [notice, setNotice] = useState('')
@@ -27,23 +28,34 @@ export default function Login() {
     setError(null)
     setNotice('')
     setStateNoticeSeen(true)
-    const { error: signInError } = await signIn({ email: email.trim(), password })
-    if (signInError) {
-      setError(signInError)
+    try {
+      const { error: signInError } = await signIn({ email: email.trim(), password })
+      if (signInError) setError(signInError)
+      // On success the guest route sends them to the dashboard.
+    } catch (err) {
+      setError(err)
+    } finally {
       setSubmitting(false)
     }
-    // On success the guest route sends them to the dashboard, so the form just unmounts.
   }
 
   async function handleResend() {
+    if (resending) return
+    setResending(true)
     setNotice('')
-    const { error: resendError } = await resendConfirmation(email.trim())
-    if (resendError) {
-      setError(resendError)
-      return
+    try {
+      const { error: resendError } = await resendConfirmation(email.trim())
+      if (resendError) {
+        setError(resendError)
+        return
+      }
+      setError(null)
+      setNotice('We sent a new link. Check your inbox and spam folder.')
+    } catch (err) {
+      setError(err)
+    } finally {
+      setResending(false)
     }
-    setError(null)
-    setNotice('We sent a new link. Check your inbox and spam folder.')
   }
 
   return (
@@ -59,8 +71,8 @@ export default function Login() {
         {error && <Alert>{authErrorMessage(error)}</Alert>}
         {shownNotice && <Alert tone="success">{shownNotice}</Alert>}
         {error?.code === 'email_not_confirmed' && (
-          <Button variant="secondary" className="w-full" onClick={handleResend}>
-            Resend confirmation email
+          <Button variant="secondary" className="w-full" onClick={handleResend} disabled={resending}>
+            {resending ? 'Sending…' : 'Resend confirmation email'}
           </Button>
         )}
         <Field
