@@ -1,4 +1,5 @@
 import { navLinks } from '../lib/navLinks'
+import { LEGAL_PATHS } from '../lib/legalConsent'
 import Container from './Container'
 import Logo from './Logo'
 
@@ -25,6 +26,18 @@ export default function Footer() {
               {link.label}
             </a>
           ))}
+          <a
+            href={LEGAL_PATHS.privacy}
+            className="rounded-md text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            Privacy Policy
+          </a>
+          <a
+            href={LEGAL_PATHS.terms}
+            className="rounded-md text-ink-soft transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+          >
+            Terms of Service
+          </a>
         </nav>
       </Container>
 

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
+import { buildSignupOptions } from '../lib/legalConsent'
 import { AuthContext } from './authContext'
 
 const callbackUrl = () => `${window.location.origin}/auth/callback`
@@ -24,11 +25,15 @@ export default function AuthProvider({ children }) {
       session,
       user: session?.user ?? null,
       loading,
-      signUp: ({ email, password, fullName }) =>
+      signUp: ({ email, password, fullName, consent }) =>
         supabase.auth.signUp({
           email,
           password,
-          options: { data: { full_name: fullName }, emailRedirectTo: callbackUrl() },
+          options: buildSignupOptions({
+            fullName,
+            consent,
+            emailRedirectTo: callbackUrl(),
+          }),
         }),
       signIn: ({ email, password }) => supabase.auth.signInWithPassword({ email, password }),
       signOut: (options) => supabase.auth.signOut(options),

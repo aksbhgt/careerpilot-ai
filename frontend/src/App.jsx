@@ -11,6 +11,9 @@ import Login from './pages/Login'
 import Signup from './pages/Signup'
 import ForgotPassword from './pages/ForgotPassword'
 import ResetPassword from './pages/ResetPassword'
+import PrivacyPolicy from './pages/PrivacyPolicy'
+import TermsOfService from './pages/TermsOfService'
+import { LEGAL_PATHS } from './lib/legalConsent'
 import Account from './pages/dashboard/Account'
 import Interview from './pages/dashboard/Interview'
 import Overview from './pages/dashboard/Overview'
@@ -43,6 +46,8 @@ export default function App() {
 
       <Route element={<Layout />}>
         <Route index element={<Landing />} />
+        <Route path={LEGAL_PATHS.privacy} element={<PrivacyPolicy />} />
+        <Route path={LEGAL_PATHS.terms} element={<TermsOfService />} />
 
         <Route element={<GuestRoute />}>
           <Route path="login" element={<Login />} />
