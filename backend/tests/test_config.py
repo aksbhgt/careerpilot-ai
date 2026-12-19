@@ -30,6 +30,24 @@ def test_production_environment_is_recognized():
     assert settings.is_production is True
 
 
+@pytest.mark.parametrize("prefix", [None, "", "   "])
+def test_enabled_rate_limit_requires_non_empty_key_prefix(prefix):
+    with pytest.raises(ValidationError, match="RATE_LIMIT_KEY_PREFIX"):
+        make_settings(
+            rate_limit_enabled=True,
+            rate_limit_key_prefix=prefix,
+            upstash_redis_rest_url="https://example.upstash.io",
+            upstash_redis_rest_token="test-token",
+        )
+
+
+def test_disabled_rate_limit_does_not_require_key_prefix():
+    settings = make_settings()
+
+    assert settings.rate_limit_enabled is False
+    assert settings.rate_limit_key_prefix is None
+
+
 def test_frontend_origin_trailing_slash_is_removed():
     settings = make_settings(frontend_origin="https://example.com/")
     assert settings.frontend_origin == "https://example.com"

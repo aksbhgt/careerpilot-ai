@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     # Shared API rate limiting (Upstash Redis REST)
     rate_limit_enabled: bool = False
     rate_limit_requests_per_minute: int = Field(default=60, ge=1, le=1000)
+    rate_limit_key_prefix: str | None = None
     upstash_redis_rest_url: str | None = None
     upstash_redis_rest_token: SecretStr | None = None
 
@@ -39,6 +40,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _validate_rate_limit_config(self):
+        if self.rate_limit_key_prefix is not None:
+            self.rate_limit_key_prefix = self.rate_limit_key_prefix.strip()
+
         has_url = bool(self.upstash_redis_rest_url)
         has_token = self.upstash_redis_rest_token is not None
 
@@ -51,6 +55,11 @@ class Settings(BaseSettings):
         if self.rate_limit_enabled and not (has_url and has_token):
             raise ValueError(
                 "Rate limiting is enabled but Upstash credentials are missing"
+            )
+
+        if self.rate_limit_enabled and not self.rate_limit_key_prefix:
+            raise ValueError(
+                "Rate limiting is enabled but RATE_LIMIT_KEY_PREFIX is missing"
             )
 
         if has_url:

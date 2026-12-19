@@ -7,10 +7,11 @@ from fastapi import HTTPException
 from app import rate_limit
 
 
-def enabled_settings(limit=60):
+def enabled_settings(limit=60, prefix="careerpilot:test:rate"):
     return SimpleNamespace(
         rate_limit_enabled=True,
         rate_limit_requests_per_minute=limit,
+        rate_limit_key_prefix=prefix,
         upstash_redis_rest_url="https://example.upstash.io",
         upstash_redis_rest_token=SimpleNamespace(
             get_secret_value=lambda: "test-token"
@@ -25,13 +26,35 @@ def test_requests_within_limit_are_allowed(monkeypatch):
 
     class FakeStore:
         def consume(self, key, window_ms):
-            assert key.startswith("careerpilot:rate:user:")
+            assert key.startswith("careerpilot:test:rate:user:")
             assert window_ms == 60_000
             return 2, 30_000
 
     monkeypatch.setattr(rate_limit, "UpstashRateLimitStore", lambda *args: FakeStore())
 
     rate_limit.enforce_user_rate_limit("verified-user-id")
+
+
+def test_environment_prefixes_separate_user_keys(monkeypatch):
+    settings = enabled_settings(prefix="careerpilot:staging:rate")
+    keys = []
+
+    class FakeStore:
+        def consume(self, key, window_ms):
+            keys.append(key)
+            return 1, window_ms
+
+    monkeypatch.setattr(rate_limit, "get_settings", lambda: settings)
+    monkeypatch.setattr(rate_limit, "UpstashRateLimitStore", lambda *args: FakeStore())
+
+    rate_limit.enforce_user_rate_limit("verified-user-id")
+    settings = enabled_settings(prefix="careerpilot:production:rate")
+    rate_limit.enforce_user_rate_limit("verified-user-id")
+
+    assert keys[0] != keys[1]
+    assert keys[0].rsplit(":", 1)[-1] == keys[1].rsplit(":", 1)[-1]
+    assert keys[0].startswith("careerpilot:staging:rate:user:")
+    assert keys[1].startswith("careerpilot:production:rate:user:")
 
 
 def test_exceeded_limit_returns_429(monkeypatch):

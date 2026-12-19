@@ -61,12 +61,13 @@ def enforce_user_rate_limit(user_id: str) -> None:
 
     try:
         token = settings.upstash_redis_rest_token
-        if not settings.upstash_redis_rest_url or token is None:
+        key_prefix = settings.rate_limit_key_prefix
+        if not settings.upstash_redis_rest_url or token is None or not key_prefix:
             raise RuntimeError("Rate-limit store configuration is missing")
 
         # Hash the verified user ID; never send raw IDs as Redis keys.
         user_hash = hashlib.sha256(user_id.encode("utf-8")).hexdigest()
-        key = f"careerpilot:rate:user:{user_hash}"
+        key = f"{key_prefix}:user:{user_hash}"
 
         store = UpstashRateLimitStore(
             settings.upstash_redis_rest_url,
