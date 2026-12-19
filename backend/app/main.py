@@ -33,7 +33,7 @@ def create_app() -> FastAPI:
     # CORS must remain inside security headers to add headers to middleware error responses.
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.frontend_origin],
+        allow_origins=settings.allowed_frontend_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],

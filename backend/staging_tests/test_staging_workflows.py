@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from urllib.parse import urlparse
 
 import pytest
+from supabase_auth.errors import AuthApiError
 
 from app.config import get_settings
 from app.db import get_db
@@ -23,6 +24,51 @@ from app.resume_store import (
 )
 from app.usage import KIND_GENERATE, release, reserve
 
+EXPECTED_STAGING_PROJECT_REF = "example-staging-project"
+LEGAL_POLICY_VERSION = "2026-12-18"
+
+
+def _consent_metadata(**overrides):
+    metadata = {
+        "full_name": "Synthetic Staging Consent Test",
+        "age_over_18": True,
+        "terms_accepted": True,
+        "privacy_acknowledged": True,
+        "legal_policy_version": LEGAL_POLICY_VERSION,
+    }
+    metadata.update(overrides)
+    return metadata
+
+
+def _assert_user_deleted(db, user_id):
+    db.auth.admin.delete_user(user_id)
+
+    for table, owner_column in (
+        ("profiles", "id"),
+        ("legal_consents", "user_id"),
+        ("resume_runs", "user_id"),
+        ("interview_sessions", "user_id"),
+        ("usage_log", "user_id"),
+        ("interview_answer_claims", "user_id"),
+    ):
+        remaining = (
+            db.table(table)
+            .select(owner_column)
+            .eq(owner_column, user_id)
+            .limit(1)
+            .execute()
+        )
+        if remaining.data:
+            raise AssertionError(f"Staging cleanup left records in {table}.")
+
+    try:
+        db.auth.admin.get_user_by_id(user_id)
+    except AuthApiError as error:
+        if error.status != 404:
+            raise
+    else:
+        raise AssertionError("Staging cleanup left the synthetic Auth user.")
+
 
 @pytest.fixture(scope="module")
 def staging_context():
@@ -30,6 +76,8 @@ def staging_context():
     project_ref = os.environ["STAGING_PROJECT_REF"].strip()
     parsed = urlparse(settings.supabase_url)
 
+    if project_ref != EXPECTED_STAGING_PROJECT_REF:
+        raise RuntimeError("Refusing to run staging tests outside the authorized staging project.")
     if parsed.hostname != f"{project_ref}.supabase.co":
         raise RuntimeError("Refusing to create a test user outside the configured staging project.")
 
@@ -42,32 +90,13 @@ def staging_context():
             "email": email,
             "password": secrets.token_urlsafe(32),
             "email_confirm": True,
+            "user_metadata": _consent_metadata(),
         })
         user_id = str(created.user.id)
         yield db, user_id
     finally:
         if user_id:
-            db.auth.admin.delete_user(user_id)
-
-            # Auth deletion must cascade through every test-owned table.
-            for table, owner_column in (
-                ("profiles", "id"),
-                ("resume_runs", "user_id"),
-                ("interview_sessions", "user_id"),
-                ("usage_log", "user_id"),
-                ("interview_answer_claims", "user_id"),
-            ):
-                remaining = (
-                    db.table(table)
-                    .select(owner_column)
-                    .eq(owner_column, user_id)
-                    .limit(1)
-                    .execute()
-                )
-                if remaining.data:
-                    raise AssertionError(
-                        f"Staging cleanup left records in {table}."
-                    )
+            _assert_user_deleted(db, user_id)
 
 
 def _rpc_data(response):
@@ -80,7 +109,24 @@ def _rpc_data(response):
 def test_staging_backend_database_workflows(staging_context):
     db, user_id = staging_context
 
-    # Auth signup must create a Free profile.
+    # Signup must persist the accepted policy and create a Free profile.
+    consent = (
+        db.table("legal_consents")
+        .select(
+            "policy_version,age_over_18,terms_accepted,privacy_acknowledged,accepted_at"
+        )
+        .eq("user_id", user_id)
+        .limit(1)
+        .execute()
+    )
+    assert len(consent.data) == 1
+    persisted_consent = consent.data[0]
+    assert persisted_consent["policy_version"] == LEGAL_POLICY_VERSION
+    assert persisted_consent["age_over_18"] is True
+    assert persisted_consent["terms_accepted"] is True
+    assert persisted_consent["privacy_acknowledged"] is True
+    assert persisted_consent["accepted_at"]
+
     profile = (
         db.table("profiles")
         .select("id,plan")
@@ -177,3 +223,62 @@ def test_staging_backend_database_workflows(staging_context):
         .execute()
     )
     assert remaining_usage.data == []
+
+
+@pytest.mark.parametrize(
+    "invalid_consent",
+    [
+        {"full_name": "Synthetic Missing Consent"},
+        _consent_metadata(age_over_18=False),
+        _consent_metadata(terms_accepted=False),
+        _consent_metadata(privacy_acknowledged=False),
+        _consent_metadata(legal_policy_version="invalid-policy-version"),
+    ],
+    ids=("missing", "under-18", "terms-false", "privacy-false", "wrong-policy"),
+)
+def test_staging_signup_rejects_invalid_consent(invalid_consent):
+    settings = get_settings()
+    project_ref = os.environ["STAGING_PROJECT_REF"].strip()
+    parsed = urlparse(settings.supabase_url)
+
+    if project_ref != EXPECTED_STAGING_PROJECT_REF:
+        raise RuntimeError("Refusing to run staging tests outside the authorized staging project.")
+    if parsed.hostname != f"{project_ref}.supabase.co":
+        raise RuntimeError("Refusing to create a test user outside the configured staging project.")
+
+    db = get_db()
+    email = f"careerpilot-staging-consent-{uuid.uuid4().hex}@example.com"
+    password = secrets.token_urlsafe(32)
+    invalid_user = {
+        "email": email,
+        "password": password,
+        "email_confirm": True,
+        "user_metadata": invalid_consent,
+    }
+
+    try:
+        unexpected_user = db.auth.admin.create_user(invalid_user)
+    except AuthApiError as error:
+        assert error.status >= 500
+    else:
+        _assert_user_deleted(db, str(unexpected_user.user.id))
+        raise AssertionError("Staging accepted signup with invalid consent.")
+
+    valid_user = db.auth.admin.create_user({
+        "email": email,
+        "password": password,
+        "email_confirm": True,
+        "user_metadata": _consent_metadata(),
+    })
+    user_id = str(valid_user.user.id)
+    try:
+        consent = (
+            db.table("legal_consents")
+            .select("user_id")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        assert consent.data == [{"user_id": user_id}]
+    finally:
+        _assert_user_deleted(db, user_id)

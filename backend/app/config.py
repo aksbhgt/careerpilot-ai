@@ -36,6 +36,7 @@ class Settings(BaseSettings):
 
     # CORS and uploads
     frontend_origin: str = "http://localhost:5173"
+    frontend_origins: str | None = None
     max_upload_mb: int = Field(default=2, ge=1, le=10)
 
     @model_validator(mode="after")
@@ -97,9 +98,67 @@ class Settings(BaseSettings):
     @field_validator("frontend_origin")
     @classmethod
     def _clean_origin(cls, v: str) -> str:
-        # CORS compares origins exactly, so a trailing slash would break it.
-        v = v.strip().rstrip("/")
-        return v
+        return cls._normalize_frontend_origin(v)
+
+    @field_validator("frontend_origins")
+    @classmethod
+    def _clean_origins(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+
+        origins = v.split(",")
+        if any(not origin.strip() for origin in origins):
+            raise ValueError("FRONTEND_ORIGINS entries must not be empty")
+
+        normalized = [cls._normalize_frontend_origin(origin) for origin in origins]
+        return ",".join(dict.fromkeys(normalized))
+
+    @classmethod
+    def _normalize_frontend_origin(cls, origin: str) -> str:
+        origin = origin.strip()
+        if not origin or "*" in origin:
+            raise ValueError(
+                "Frontend origins must be non-empty and cannot contain wildcards"
+            )
+        if any(character.isspace() for character in origin):
+            raise ValueError("Frontend origins must not contain internal whitespace")
+
+        try:
+            parsed = urlparse(origin)
+            hostname = parsed.hostname
+            port = parsed.port
+        except ValueError as error:
+            raise ValueError("Frontend origin must be a valid HTTP(S) origin") from error
+
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or not hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path not in {"", "/"}
+            or parsed.query
+            or parsed.fragment
+            or "?" in origin
+            or "#" in origin
+            or parsed.netloc.endswith(":")
+        ):
+            raise ValueError("Frontend origin must be a valid HTTP(S) origin")
+
+        scheme = parsed.scheme.lower()
+        hostname = hostname.lower()
+        host = f"[{hostname}]" if ":" in hostname else hostname
+        default_port = 80 if scheme == "http" else 443
+        if port is not None and port != default_port:
+            host = f"{host}:{port}"
+
+        return f"{scheme}://{host}"
+
+    @property
+    def allowed_frontend_origins(self) -> list[str]:
+        if self.frontend_origins is not None:
+            return self.frontend_origins.split(",")
+        return [self.frontend_origin]
 
     @property
     def is_production(self) -> bool:

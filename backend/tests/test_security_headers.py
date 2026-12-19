@@ -1,4 +1,21 @@
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+from app.main import create_app
 from app.security_headers import SecurityHeadersMiddleware
+
+
+def _client_with_frontend_origins(monkeypatch, origins):
+    settings = Settings(
+        _env_file=None,
+        app_env="test",
+        supabase_url="https://test-project.supabase.co",
+        supabase_secret_key="sb_secret_fake_for_tests",
+        frontend_origin="https://legacy.example",
+        frontend_origins=origins,
+    )
+    monkeypatch.setattr("app.main.get_settings", lambda: settings)
+    return TestClient(create_app())
 
 
 def test_security_headers_are_added_to_response():
@@ -94,3 +111,53 @@ def test_cors_preflight_response_has_security_headers(client):
     assert response.headers["access-control-allow-origin"] == "http://localhost:5173"
     assert response.headers["x-content-type-options"] == "nosniff"
     assert response.headers["x-frame-options"] == "DENY"
+
+
+def test_cors_preflight_accepts_each_configured_origin(monkeypatch):
+    with _client_with_frontend_origins(
+        monkeypatch,
+        "https://careerpilot-ai.tech,http://localhost:5173",
+    ) as cors_client:
+        for origin in ("https://careerpilot-ai.tech", "http://localhost:5173"):
+            response = cors_client.options(
+                "/health",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "GET",
+                },
+            )
+
+            assert response.status_code == 200
+            assert response.headers["access-control-allow-origin"] == origin
+            assert response.headers.get("access-control-allow-credentials") != "true"
+
+
+def test_cors_preflight_rejects_unconfigured_origin(monkeypatch):
+    with _client_with_frontend_origins(
+        monkeypatch,
+        "https://careerpilot-ai.tech,http://localhost:5173",
+    ) as cors_client:
+        response = cors_client.options(
+            "/health",
+            headers={
+                "Origin": "https://attacker.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+
+    assert response.status_code == 400
+    assert "access-control-allow-origin" not in response.headers
+
+
+def test_cors_does_not_reflect_unconfigured_origin(monkeypatch):
+    with _client_with_frontend_origins(
+        monkeypatch,
+        "https://careerpilot-ai.tech,http://localhost:5173",
+    ) as cors_client:
+        response = cors_client.get(
+            "/health",
+            headers={"Origin": "https://attacker.example"},
+        )
+
+    assert response.status_code == 200
+    assert "access-control-allow-origin" not in response.headers

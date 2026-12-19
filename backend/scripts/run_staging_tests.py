@@ -11,6 +11,7 @@ from dotenv import dotenv_values
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 STAGING_ENV_FILE = BACKEND_DIR / ".env.staging"
 STAGING_TESTS_DIR = BACKEND_DIR / "staging_tests"
+EXPECTED_STAGING_PROJECT_REF = "example-staging-project"
 
 # Ensure backend modules are importable when this script is run directly.
 if str(BACKEND_DIR) not in sys.path:
@@ -35,6 +36,10 @@ def _load_staging_environment() -> str:
     project_ref = values["STAGING_PROJECT_REF"].strip()
     if not re.fullmatch(r"[a-z0-9-]+", project_ref):
         raise RuntimeError("STAGING_PROJECT_REF has an invalid format.")
+    if project_ref != EXPECTED_STAGING_PROJECT_REF:
+        raise RuntimeError(
+            "STAGING_PROJECT_REF does not match the authorized staging project."
+        )
 
     parsed_url = urlparse(values["SUPABASE_URL"].strip())
     if (
