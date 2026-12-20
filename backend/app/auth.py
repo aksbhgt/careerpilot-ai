@@ -1,3 +1,4 @@
+import logging
 from functools import lru_cache
 from typing import Annotated
 
@@ -12,6 +13,8 @@ from app.config import get_settings
 # particular) is rejected, so a forged token can't be signed with a public key.
 ALLOWED_ALGORITHMS = ["ES256", "RS256"]
 TOKEN_AUDIENCE = "authenticated"
+
+logger = logging.getLogger(__name__)
 
 # auto_error=False lets us return our own 401 instead of FastAPI's default 403.
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -71,7 +74,9 @@ def get_current_user(
     except jwt.PyJWKClientConnectionError:
         # Our problem, not the user's: we couldn't reach Supabase for the keys.
         raise HTTPException(status_code=503, detail="Authentication service unavailable")
-    except jwt.PyJWTError:
+    except jwt.PyJWTError as exc:
+        # Never log tokens, claims, or signing key data.
+        logger.warning("JWT verification rejected: %s", type(exc).__name__)
         raise _unauthorized("Invalid token")
 
     return CurrentUser(id=claims["sub"], email=claims.get("email"))
