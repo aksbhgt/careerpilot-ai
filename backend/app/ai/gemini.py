@@ -41,6 +41,15 @@ class GeminiAdapter:
         }
         return url, headers, body
 
+    def extract_usage_tokens(self, data: dict) -> int | None:
+        usage = data.get("usageMetadata")
+        if not isinstance(usage, dict):
+            return None
+        total = usage.get("totalTokenCount")
+        if isinstance(total, bool) or not isinstance(total, int) or total <= 0:
+            return None
+        return total
+
     def extract_text(self, data: dict) -> str:
         candidates = data.get("candidates")
         if not isinstance(candidates, list) or not candidates:

@@ -328,3 +328,105 @@ def test_nothing_sensitive_is_ever_logged(scenario, caplog):
         assert OUTPUT_MARK not in str(error) and OUTPUT_MARK not in repr(error)
     for secret in (KEY, PROMPT_MARK, ANSWER_MARK, OUTPUT_MARK):
         assert secret not in caplog.text
+
+
+class FakeTokenBudget:
+    def __init__(self, error=None):
+        self.error = error
+        self.reservations = []
+        self.reconciliations = []
+
+    def reserve(self, tokens):
+        if self.error:
+            raise self.error
+        reservation = {"tokens": tokens}
+        self.reservations.append(reservation)
+        return reservation
+
+    def reconcile(self, reservation, actual_tokens):
+        self.reconciliations.append((reservation, actual_tokens))
+
+
+class UsageTestAdapter(TestAdapter):
+    def extract_usage_tokens(self, data):
+        return data.get("usage")
+
+
+def make_budget_client(recorder, budget, adapter=None):
+    return AiClient(
+        adapter=adapter or TestAdapter(),
+        api_key=KEY,
+        model=MODEL,
+        transport=httpx.MockTransport(recorder),
+        sleep=lambda _: None,
+        token_budget=budget,
+    )
+
+
+def test_budget_exhaustion_blocks_provider_request():
+    from app.ai.budget import BudgetExhausted
+
+    rec = Recorder(reply({"questions": [question()]}))
+    budget = FakeTokenBudget(error=BudgetExhausted())
+    client = make_budget_client(rec, budget)
+
+    with pytest.raises(AiError) as caught:
+        gen(client, 1)
+
+    assert caught.value.code == "ai_budget_exhausted"
+    assert rec.requests == []
+
+
+def test_budget_backend_failure_blocks_provider_request():
+    from app.ai.budget import BudgetUnavailable
+
+    rec = Recorder(reply({"questions": [question()]}))
+    budget = FakeTokenBudget(error=BudgetUnavailable())
+    client = make_budget_client(rec, budget)
+
+    with pytest.raises(AiError) as caught:
+        gen(client, 1)
+
+    assert caught.value.code == "ai_budget_unavailable"
+    assert rec.requests == []
+
+
+def test_each_provider_retry_gets_a_separate_reservation():
+    rec = Recorder(
+        httpx.Response(503),
+        reply({"questions": [question()]}),
+    )
+    budget = FakeTokenBudget()
+    client = make_budget_client(rec, budget)
+
+    assert len(gen(client, 1)) == 1
+    assert len(budget.reservations) == 2
+    assert budget.reconciliations == []
+
+
+def test_success_reconciles_actual_usage():
+    response = httpx.Response(
+        200,
+        json={
+            "text": json.dumps({"questions": [question()]}),
+            "stop": "end",
+            "usage": 321,
+        },
+    )
+    rec = Recorder(response)
+    budget = FakeTokenBudget()
+    client = make_budget_client(rec, budget, UsageTestAdapter())
+
+    assert len(gen(client, 1)) == 1
+    assert len(budget.reservations) == 1
+    assert budget.reconciliations == [(budget.reservations[0], 321)]
+
+
+def test_missing_usage_metadata_retains_full_reservation():
+    rec = Recorder(reply({"questions": [question()]}))
+    budget = FakeTokenBudget()
+    client = make_budget_client(rec, budget)
+
+    assert len(gen(client, 1)) == 1
+    assert len(budget.reservations) == 1
+    assert budget.reconciliations == []

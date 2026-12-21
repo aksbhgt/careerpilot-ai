@@ -21,6 +21,7 @@ import httpx
 from pydantic import ValidationError
 
 from app.errors import AppError
+from app.ai.budget import BudgetExhausted, BudgetUnavailable, estimate_reserved_tokens
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -39,6 +40,8 @@ _PUBLIC = {
     "ai_rate_limited": (503, "Our AI service is busy right now. Please try again in a minute."),
     "ai_busy": (503, "We're handling a lot of requests. Please try again in a moment."),
     "ai_bad_output": (502, "We couldn't generate a usable response. Please try again."),
+    "ai_budget_exhausted": (429, "The shared daily AI capacity has been reached. Please try again tomorrow."),
+    "ai_budget_unavailable": (503, "AI service protection is temporarily unavailable. Please try again shortly."),
 }
 
 
@@ -103,6 +106,7 @@ class AiClient:
         max_concurrency: int = 2,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        token_budget=None,
     ):
         self._adapter = adapter
         self._api_key = api_key.strip()
@@ -110,6 +114,7 @@ class AiClient:
         self._timeout_s = timeout_s
         self._transport = transport
         self._sleep = sleep
+        self._token_budget = token_budget
         self._slots = threading.BoundedSemaphore(max_concurrency)
 
     def _configured(self) -> bool:
@@ -121,10 +126,20 @@ class AiClient:
             return min(float(retry_after), MAX_RETRY_AFTER_S)
         return 1.0 + random.random()
 
-    def _post(self, url: str, headers: dict, body: dict) -> dict:
+    def _post(self, url: str, headers: dict, body: dict, max_output_tokens: int) -> dict:
         started = time.monotonic()
         with httpx.Client(timeout=self._timeout_s, transport=self._transport) as http:
             for attempt in range(MAX_RETRIES + 1):
+                reservation = None
+                if self._token_budget is not None:
+                    try:
+                        estimate = estimate_reserved_tokens(body, max_output_tokens)
+                        reservation = self._token_budget.reserve(estimate)
+                    except BudgetExhausted:
+                        raise AiError("ai_budget_exhausted", "daily_budget") from None
+                    except BudgetUnavailable:
+                        raise AiError("ai_budget_unavailable", "budget_backend") from None
+
                 can_retry = (
                     attempt < MAX_RETRIES
                     and time.monotonic() - started < self._timeout_s
@@ -151,6 +166,20 @@ class AiClient:
                         raise bad_output("body_not_json") from None
                     if not isinstance(data, dict):
                         raise bad_output("body_not_object")
+
+                    if reservation is not None:
+                        usage_reader = getattr(self._adapter, "extract_usage_tokens", None)
+                        try:
+                            actual_tokens = usage_reader(data) if callable(usage_reader) else None
+                        except Exception:
+                            log.warning("AI token budget usage metadata unavailable; reservation retained")
+                            actual_tokens = None
+
+                        if isinstance(actual_tokens, int) and not isinstance(actual_tokens, bool) and actual_tokens > 0:
+                            try:
+                                self._token_budget.reconcile(reservation, actual_tokens)
+                            except BudgetUnavailable:
+                                log.warning("AI token budget reconciliation outcome uncertain; request completed")
                     return data
 
                 if status in RETRY_STATUSES and can_retry:
@@ -196,7 +225,7 @@ class AiClient:
                 temperature=temperature,
                 max_output_tokens=max_output_tokens,
             )
-            data = self._post(url, headers, body)
+            data = self._post(url, headers, body, max_output_tokens)
         finally:
             self._slots.release()
 
