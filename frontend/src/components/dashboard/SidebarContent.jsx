@@ -1,11 +1,15 @@
+import { motion } from 'motion/react'
 import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../hooks/useAuth'
 import { dashboardNav } from '../../lib/dashboardNav'
 import Button from '../Button'
 import NavIcon from './NavIcon'
 
+const ease = [0.2, 0.8, 0.2, 1]
+
 // Used twice: in the fixed desktop sidebar and inside the mobile menu panel.
-export default function SidebarContent({ meState, profileState, onNavigate = () => {} }) {
+// The maroon marker slides between links (shared layoutId); each instance gets its own group.
+export default function SidebarContent({ meState, profileState, onNavigate = () => {}, group = 'side' }) {
   const { signOut } = useAuth()
   const navigate = useNavigate()
 
@@ -25,17 +29,39 @@ export default function SidebarContent({ meState, profileState, onNavigate = () 
   return (
     <div className="flex flex-1 flex-col px-3 pb-4">
       <nav aria-label="Dashboard" className="flex flex-col gap-1">
-        {dashboardNav.map((item) => (
-          <NavLink
+        {dashboardNav.map((item, i) => (
+          <motion.div
             key={item.to}
-            to={item.to}
-            end={item.end}
-            onClick={onNavigate}
-            className="flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-ink-soft transition-colors hover:bg-brand-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose aria-[current=page]:bg-brand-soft aria-[current=page]:text-rose"
+            initial={{ opacity: 0, x: -18 }}
+            animate={{ opacity: 1, x: 0 }}
+            transition={{ duration: 0.55, delay: 0.1 + i * 0.07, ease }}
           >
-            <NavIcon d={item.icon} />
-            {item.label}
-          </NavLink>
+            <NavLink
+              to={item.to}
+              end={item.end}
+              onClick={onNavigate}
+              className="group relative flex h-12 items-center gap-3 px-3 font-mono text-xs tracking-[0.09em] text-ink-soft uppercase transition-colors duration-200 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose aria-[current=page]:text-ink"
+            >
+              {({ isActive }) => (
+                <>
+                  {isActive && (
+                    <motion.span
+                      layoutId={`nav-active-${group}`}
+                      aria-hidden="true"
+                      className="absolute inset-0 border-l-[3px] border-rose bg-maroon/45"
+                      transition={{ type: 'spring', stiffness: 380, damping: 34 }}
+                    />
+                  )}
+                  <span className="relative z-10 transition-transform duration-200 group-hover:translate-x-0.5">
+                    <NavIcon d={item.icon} />
+                  </span>
+                  <span className="relative z-10 transition-transform duration-200 group-hover:translate-x-0.5">
+                    {item.label}
+                  </span>
+                </>
+              )}
+            </NavLink>
+          </motion.div>
         ))}
       </nav>
 
@@ -43,7 +69,7 @@ export default function SidebarContent({ meState, profileState, onNavigate = () 
         <div className="flex items-center gap-3 px-1">
           <span
             aria-hidden="true"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft font-display font-semibold text-rose"
+            className="flex size-10 shrink-0 items-center justify-center bg-brand font-display text-lg font-bold text-bone"
           >
             {initial}
           </span>
