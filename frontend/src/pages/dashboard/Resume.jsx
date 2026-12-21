@@ -8,7 +8,8 @@ import SessionExpiredNotice from '../../components/dashboard/SessionExpiredNotic
 import { useResumes } from '../../hooks/useResumes'
 import { api, errorMessage } from '../../lib/api'
 import { isSessionError } from '../../lib/apiErrors'
-import { fileTypeLabel, formatDateTime } from '../../lib/resumes'
+import { formatDateTime, resumeDisplayName } from '../../lib/resumes'
+import { runResumeDeleteOnce } from '../../lib/resumeDelete'
 
 export default function Resume() {
   const resumes = useResumes()
@@ -30,26 +31,22 @@ export default function Resume() {
   }
 
   async function confirmDelete() {
-    if (!target || inFlight.current) return // Ignores a second click while the first is running.
-    inFlight.current = true
+    if (!target) return
+    const deletion = runResumeDeleteOnce(inFlight, () => api.delete(`/api/resume/${target.id}`))
+    if (!deletion) return
     setDeleting(true)
     setDeleteError(null)
     try {
-      await api.delete(`/api/resume/${target.id}`)
+      await deletion
       setNotice('Resume deleted.')
       setTarget(null)
       resumes.reload()
     } catch (error) {
       if (error?.status === 404) {
-        // Already gone, for example deleted in another tab. Same end result, so just refresh.
-        setNotice('That resume was already deleted.')
-        setTarget(null)
         resumes.reload()
-      } else {
-        setDeleteError(error)
       }
+      setDeleteError(error)
     } finally {
-      inFlight.current = false
       setDeleting(false)
     }
   }
@@ -90,7 +87,7 @@ export default function Resume() {
       >
         {target && (
           <p>
-            {fileTypeLabel(target.file_type)} resume uploaded {formatDateTime(target.created_at)}. Its saved text will be
+            {resumeDisplayName(target.original_filename, target.file_type)} uploaded {formatDateTime(target.created_at)}. Its saved text will be
             deleted permanently. This can't be undone.
           </p>
         )}

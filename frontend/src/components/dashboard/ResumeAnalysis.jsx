@@ -5,6 +5,7 @@ import Alert from '../Alert'
 import Button from '../Button'
 import SessionExpiredNotice from './SessionExpiredNotice'
 import ResumeImprovement from './ResumeImprovement'
+import { resumeDisplayName } from '../../lib/resumes'
 
 function Report({ report }) {
   const analysis = report?.analysis
@@ -123,7 +124,7 @@ export default function ResumeAnalysis({ resume, onClose }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="analysis-heading" className="text-xl">Resume analysis</h2>
-          <p className="mt-1 text-sm text-ink-soft">{resume.file_type?.toUpperCase() || 'Resume'} · Uploaded {resume.created_at ? new Date(resume.created_at).toLocaleDateString('en-IN') : ''}</p>
+          <p className="mt-1 text-sm text-ink-soft">{resumeDisplayName(resume.original_filename, resume.file_type)} · Uploaded {resume.created_at ? new Date(resume.created_at).toLocaleDateString('en-IN') : ''}</p>
         </div>
         <Button variant="ghost" onClick={onClose}>Close</Button>
       </div>

@@ -14,7 +14,7 @@ import { isConnectionError, isSessionError } from '../../lib/apiErrors'
 const CONFIRM_WORD = 'DELETE'
 
 export default function Account() {
-  const meState = useOutletContext()
+  const { meState } = useOutletContext()
   const { signOut } = useAuth()
   const navigate = useNavigate()
   const inFlight = useRef(false)

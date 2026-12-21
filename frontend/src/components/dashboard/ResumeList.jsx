@@ -5,6 +5,7 @@ import {
   formatDateTime,
   FREE_PLAN_RESUME_LIMIT,
   pageLabel,
+  resumeDisplayName,
   statusLabel,
 } from '../../lib/resumes'
 import Alert from '../Alert'
@@ -14,6 +15,7 @@ import SessionExpiredNotice from './SessionExpiredNotice'
 function Row({ item, onDelete, onAnalyze }) {
   const type = fileTypeLabel(item.file_type)
   const when = formatDateTime(item.created_at)
+  const name = resumeDisplayName(item.original_filename, item.file_type)
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0">
       <span
@@ -23,7 +25,7 @@ function Row({ item, onDelete, onAnalyze }) {
         {type}
       </span>
       <div className="min-w-0 flex-1">
-        <p className="font-medium">{type} resume</p>
+        <p className="break-all font-medium">{name}</p>
         <p className="mt-0.5 text-sm text-ink-soft">
           Uploaded {when} · {pageLabel(item.page_count)}
         </p>
@@ -34,7 +36,7 @@ function Row({ item, onDelete, onAnalyze }) {
         </p>
       </div>
       <Button variant="secondary" onClick={() => onAnalyze(item)}>Analyse</Button>
-      <Button variant="secondary" aria-label={`Delete ${type} resume uploaded ${when}`} onClick={() => onDelete(item)}>
+      <Button variant="secondary" aria-label={`Delete ${name} uploaded ${when}`} onClick={() => onDelete(item)}>
         Delete
       </Button>
     </li>

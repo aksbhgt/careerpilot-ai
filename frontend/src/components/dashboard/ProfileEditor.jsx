@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import Alert from '../Alert'
 import Button from '../Button'
 import SessionExpiredNotice from './SessionExpiredNotice'
@@ -11,48 +12,24 @@ import {
   validateProfile,
 } from '../../lib/profile'
 
-const EMPTY_PROFILE = { full_name: '', course: '' }
-
 export default function ProfileEditor() {
-  const [profile, setProfile] = useState(EMPTY_PROFILE)
-  const [draft, setDraft] = useState(EMPTY_PROFILE)
-  const [status, setStatus] = useState('loading')
+  const { profileState, updateProfile } = useOutletContext()
+  const { profile, status } = profileState
+  const [draftState, setDraft] = useState(null)
+  const draft = draftState ?? profile
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [success, setSuccess] = useState('')
-  const [attempt, setAttempt] = useState(0)
   const [showValidation, setShowValidation] = useState(false)
   const inFlight = useRef(false)
 
-  useEffect(() => {
-    let active = true
-    api
-      .get('/api/profile')
-      .then((result) => {
-        if (!active) return
-        const values = normalizeProfile(result)
-        setProfile(values)
-        setDraft(values)
-        setStatus('ready')
-        setError(null)
-      })
-      .catch((failure) => {
-        if (!active) return
-        setError(failure)
-        setStatus('error')
-      })
-    return () => {
-      active = false
-    }
-  }, [attempt])
-
   const errors = validateProfile(draft)
-  const hasChanges = draft.full_name !== profile.full_name || draft.course !== profile.course
+  const hasChanges = Object.keys(profile).some((field) => draft[field] !== profile[field])
   const hasValidationErrors = Object.keys(errors).length > 0
 
   function updateField(event) {
     const { name, value } = event.target
-    setDraft((current) => ({ ...current, [name]: value }))
+    setDraft((current) => ({ ...(current ?? profile), [name]: value }))
     setError(null)
     setSuccess('')
   }
@@ -70,7 +47,7 @@ export default function ProfileEditor() {
       const updated = normalizeProfile(
         await api.patch('/api/profile', profileUpdatePayload(draft)),
       )
-      setProfile(updated)
+      updateProfile(updated)
       setDraft(updated)
       setSuccess('Your profile was saved.')
       setShowValidation(false)
@@ -80,12 +57,6 @@ export default function ProfileEditor() {
       inFlight.current = false
       setSaving(false)
     }
-  }
-
-  function retry() {
-    setError(null)
-    setStatus('loading')
-    setAttempt((current) => current + 1)
   }
 
   return (
@@ -98,7 +69,7 @@ export default function ProfileEditor() {
         Profile
       </h2>
       <p className="mt-2 text-sm text-ink-soft">
-        Update the name and course shown on your profile.
+        Update the name, course, and interested job role shown on your profile.
       </p>
 
       {status === 'loading' && (
@@ -109,12 +80,12 @@ export default function ProfileEditor() {
 
       {status === 'error' && (
         <div className="mt-5">
-          {isSessionError(error) ? (
+          {isSessionError(profileState.error) ? (
             <SessionExpiredNotice />
           ) : (
             <>
-              <Alert>{errorMessage(error)}</Alert>
-              <Button variant="secondary" className="mt-4" onClick={retry}>
+              <Alert>{errorMessage(profileState.error)}</Alert>
+              <Button variant="secondary" className="mt-4" onClick={profileState.retry}>
                 Try again
               </Button>
             </>
@@ -144,6 +115,30 @@ export default function ProfileEditor() {
             {showValidation && errors.full_name && (
               <p id="profile-name-error" className="mt-1.5 text-sm text-red-300">
                 {errors.full_name}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="profile-interested-job-role" className="block text-sm font-medium">
+              Interested job role
+            </label>
+            <input
+              id="profile-interested-job-role"
+              name="interested_job_role"
+              type="text"
+              autoComplete="off"
+              maxLength={PROFILE_FIELD_MAX_LENGTH}
+              value={draft.interested_job_role}
+              disabled={saving || isSessionError(error)}
+              onChange={updateField}
+              aria-invalid={showValidation && Boolean(errors.interested_job_role)}
+              aria-describedby={showValidation && errors.interested_job_role ? 'profile-role-error' : undefined}
+              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-rose disabled:opacity-60"
+            />
+            {showValidation && errors.interested_job_role && (
+              <p id="profile-role-error" className="mt-1.5 text-sm text-red-300">
+                {errors.interested_job_role}
               </p>
             )}
           </div>

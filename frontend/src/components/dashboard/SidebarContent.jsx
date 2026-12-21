@@ -5,11 +5,11 @@ import Button from '../Button'
 import NavIcon from './NavIcon'
 
 // Used twice: in the fixed desktop sidebar and inside the mobile menu panel.
-export default function SidebarContent({ meState, onNavigate = () => {} }) {
-  const { user, signOut } = useAuth()
+export default function SidebarContent({ meState, profileState, onNavigate = () => {} }) {
+  const { signOut } = useAuth()
   const navigate = useNavigate()
 
-  const fullName = user?.user_metadata?.full_name?.trim()
+  const fullName = profileState.profile.full_name.trim()
   // The email shown here comes from the backend response, not from the browser's own copy.
   const email = meState.status === 'ready' ? meState.me.email : null
   const emailLine =

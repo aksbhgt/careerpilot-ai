@@ -14,7 +14,7 @@ function Row({ label, children }) {
 }
 
 // Shows the account details returned by GET /api/me, with a clear state for every outcome.
-export default function AccountPanel({ state, onRetry }) {
+export default function AccountPanel({ state, onRetry, showAccountId = true }) {
   const { signOut } = useAuth()
   const navigate = useNavigate()
   const { status, me, error, slow } = state
@@ -58,9 +58,11 @@ export default function AccountPanel({ state, onRetry }) {
             <Row label="Email">
               <span className="break-all">{me.email}</span>
             </Row>
-            <Row label="Account ID">
-              <span className="font-mono text-sm break-all">{me.id}</span>
-            </Row>
+            {showAccountId && (
+              <Row label="Account ID">
+                <span className="font-mono text-sm break-all">{me.id}</span>
+              </Row>
+            )}
           </dl>
           <p className="mt-5 text-sm text-ink-soft">Confirmed by our server from your login.</p>
         </>

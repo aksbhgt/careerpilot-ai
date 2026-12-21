@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Outlet } from 'react-router-dom'
 import { useMe } from '../../hooks/useMe'
+import { useProfile } from '../../hooks/useProfile'
 import Logo from '../Logo'
 import SidebarContent from './SidebarContent'
 
 // Desktop: fixed sidebar. Tablet and phone: top bar with a menu that holds the same links.
-// The /api/me result is loaded once here and shared with the pages through the outlet context.
+// Account and profile data are loaded once here and shared with the dashboard.
 export default function DashboardLayout() {
   const meState = useMe()
+  const profileState = useProfile()
+  const dashboardState = { meState, profileState, updateProfile: profileState.updateProfile }
   const [open, setOpen] = useState(false)
   const close = () => setOpen(false)
 
@@ -32,7 +35,7 @@ export default function DashboardLayout() {
         <div className="flex h-16 items-center px-5">
           <Logo to="/dashboard" label="CareerPilot AI dashboard" />
         </div>
-        <SidebarContent meState={meState} />
+        <SidebarContent meState={meState} profileState={profileState} />
       </aside>
 
       <header className="sticky top-0 z-40 border-b border-line bg-paper/85 backdrop-blur lg:hidden">
@@ -56,14 +59,14 @@ export default function DashboardLayout() {
             id="dashboard-menu"
             className="animate-menu-in max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-line bg-surface pt-3"
           >
-            <SidebarContent meState={meState} onNavigate={close} />
+            <SidebarContent meState={meState} profileState={profileState} onNavigate={close} />
           </div>
         )}
       </header>
 
       <main id="dashboard-main" className="lg:pl-64">
         <div className="mx-auto max-w-5xl px-4 py-8 sm:px-8 sm:py-10 lg:px-10 lg:py-12">
-          <Outlet context={meState} />
+          <Outlet context={dashboardState} />
         </div>
       </main>
     </div>

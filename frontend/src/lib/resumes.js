@@ -1,4 +1,7 @@
 import { ApiError, errorMessage } from './api'
+import { fileTypeLabel, resumeDisplayName } from './resumeDisplayName'
+
+export { fileTypeLabel, resumeDisplayName }
 
 // The server checks all of this again. These checks only save a wasted upload.
 export const MAX_RESUME_BYTES = 2 * 1024 * 1024
@@ -29,8 +32,6 @@ export function formatDateTime(iso) {
   const date = new Date(iso)
   return Number.isNaN(date.getTime()) ? 'Unknown date' : dateTime.format(date)
 }
-
-export const fileTypeLabel = (type) => (type === 'docx' ? 'DOCX' : 'PDF')
 
 const STATUS_LABELS = { extracted: 'Text extracted' }
 export function statusLabel(status) {
