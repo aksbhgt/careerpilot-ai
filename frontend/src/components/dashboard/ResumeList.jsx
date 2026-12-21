@@ -18,7 +18,7 @@ function Row({ item, onDelete, onAnalyze }) {
     <li className="flex flex-wrap items-center gap-x-4 gap-y-3 py-4 first:pt-0 last:pb-0">
       <span
         aria-hidden="true"
-        className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft font-display text-sm font-semibold text-brand-strong"
+        className="flex size-11 shrink-0 items-center justify-center rounded-lg bg-brand-soft font-display text-sm font-semibold text-rose"
       >
         {type}
       </span>
@@ -28,7 +28,7 @@ function Row({ item, onDelete, onAnalyze }) {
           Uploaded {when} · {pageLabel(item.page_count)}
         </p>
         <p className="mt-2">
-          <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-medium text-brand-strong">
+          <span className="rounded-full bg-brand-soft px-2.5 py-1 text-xs font-medium text-rose">
             {statusLabel(item.status)}
           </span>
         </p>
@@ -46,7 +46,7 @@ export default function ResumeList({ state, onRetry, onDelete, onAnalyze }) {
   const count = items.length
 
   return (
-    <section aria-labelledby="list-heading" aria-busy={status === 'loading'} className="rounded-2xl border border-line bg-white p-6 sm:p-8">
+    <section aria-labelledby="list-heading" aria-busy={status === 'loading'} className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
       <h2 id="list-heading" className="text-xl">
         Your resumes
       </h2>

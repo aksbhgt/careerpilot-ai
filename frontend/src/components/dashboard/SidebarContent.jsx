@@ -31,7 +31,7 @@ export default function SidebarContent({ meState, onNavigate = () => {} }) {
             to={item.to}
             end={item.end}
             onClick={onNavigate}
-            className="flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-ink-soft transition-colors hover:bg-brand-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand aria-[current=page]:bg-brand-soft aria-[current=page]:text-brand-strong"
+            className="flex h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-ink-soft transition-colors hover:bg-brand-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose aria-[current=page]:bg-brand-soft aria-[current=page]:text-rose"
           >
             <NavIcon d={item.icon} />
             {item.label}
@@ -43,7 +43,7 @@ export default function SidebarContent({ meState, onNavigate = () => {} }) {
         <div className="flex items-center gap-3 px-1">
           <span
             aria-hidden="true"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft font-display font-semibold text-brand-strong"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft font-display font-semibold text-rose"
           >
             {initial}
           </span>

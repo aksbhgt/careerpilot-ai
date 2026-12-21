@@ -40,7 +40,7 @@ export default function ConfirmDialog({
       onClick={(event) => {
         if (event.target === ref.current && !busy) onCancel() // A click on the backdrop.
       }}
-      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-line bg-white p-0 text-ink shadow-xl backdrop:bg-ink/40"
+      className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl border border-line bg-surface p-0 text-ink shadow-xl backdrop:bg-black/70"
     >
       {open && (
         <form onSubmit={handleSubmit} className="p-6 sm:p-8">

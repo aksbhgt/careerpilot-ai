@@ -6,13 +6,13 @@ export default function ComingSoon({ title, intro, listTitle, items, ordered = f
     <>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h1 className="text-3xl sm:text-4xl">{title}</h1>
-        <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-medium text-brand-strong">
+        <span className="rounded-full bg-brand-soft px-3 py-1 text-sm font-medium text-rose">
           Not available yet
         </span>
       </div>
       <p className="mt-3 max-w-prose text-lg text-ink-soft">{intro}</p>
 
-      <section className="mt-8 rounded-2xl border border-line bg-white p-6 sm:p-8">
+      <section className="mt-8 rounded-2xl border border-line bg-surface p-6 sm:p-8">
         <h2 className="text-xl">{listTitle}</h2>
         {ordered ? (
           <ol className="mt-5 space-y-4">
@@ -20,7 +20,7 @@ export default function ComingSoon({ title, intro, listTitle, items, ordered = f
               <li key={item} className="flex gap-4">
                 <span
                   aria-hidden="true"
-                  className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-soft font-display text-sm font-semibold text-brand-strong"
+                  className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-soft font-display text-sm font-semibold text-rose"
                 >
                   {index + 1}
                 </span>

@@ -26,14 +26,14 @@ export default function Overview() {
             <li key={item.to}>
               <Link
                 to={item.to}
-                className="flex h-full flex-col rounded-2xl border border-line bg-white p-5 transition-colors hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                className="flex h-full flex-col rounded-2xl border border-line bg-surface p-5 transition-colors hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
               >
-                <span className="flex size-10 items-center justify-center rounded-lg bg-brand-soft text-brand-strong">
+                <span className="flex size-10 items-center justify-center rounded-lg bg-brand-soft text-rose">
                   <NavIcon d={item.icon} />
                 </span>
                 <h3 className="mt-4 text-lg">{item.title}</h3>
                 <p className="mt-2 flex-1 text-sm text-ink-soft">{item.description}</p>
-                <span className="mt-4 self-start rounded-full bg-brand-soft px-2.5 py-1 text-xs font-medium text-brand-strong">
+                <span className="mt-4 self-start rounded-full bg-brand-soft px-2.5 py-1 text-xs font-medium text-rose">
                   {item.ready ? 'Available' : 'Coming soon'}
                 </span>
               </Link>

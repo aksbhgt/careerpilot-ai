@@ -92,14 +92,14 @@ export default function TermsOfService() {
           Questions can be sent to Akash Bhagat at{' '}
           <a
             href="mailto:aksbhgt@gmail.com"
-            className="text-brand-strong underline underline-offset-4 hover:text-ink"
+            className="text-rose underline underline-offset-4 hover:text-ink"
           >
             aksbhgt@gmail.com
           </a>
           .
         </p>
         <p>
-          Read the <Link to="/privacy" className="text-brand-strong underline underline-offset-4">Privacy Policy</Link>.
+          Read the <Link to="/privacy" className="text-rose underline underline-offset-4">Privacy Policy</Link>.
         </p>
       </LegalSection>
     </LegalPage>

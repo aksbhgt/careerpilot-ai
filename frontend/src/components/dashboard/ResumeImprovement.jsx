@@ -138,7 +138,7 @@ export default function ResumeImprovement({ resume, improvement, onImproved }) {
             minLength={2}
             required
             placeholder="e.g. Python Developer"
-            className="h-11 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+            className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
           />
         </div>
         <div className="flex flex-wrap items-center gap-3">

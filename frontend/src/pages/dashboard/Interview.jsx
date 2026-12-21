@@ -31,7 +31,7 @@ function scoreLabel(score) {
 function Score({ value }) {
   return (
     <div className="flex items-center gap-3">
-      <div className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-ink text-2xl font-semibold text-white">
+      <div className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-brand text-2xl font-semibold text-white">
         {Math.round(value)}
       </div>
       <div>
@@ -63,7 +63,7 @@ function Evaluation({ evaluation }) {
           <ul className="mt-2 space-y-2">
             {evaluation.strengths.map((item, index) => (
               <li key={index} className="flex gap-2 text-sm text-ink-soft">
-                <span className="text-emerald-600">✓</span>
+                <span className="text-emerald-400">✓</span>
                 {item}
               </li>
             ))}
@@ -77,7 +77,7 @@ function Evaluation({ evaluation }) {
           <ul className="mt-2 space-y-2">
             {evaluation.gaps.map((item, index) => (
               <li key={index} className="flex gap-2 text-sm text-ink-soft">
-                <span className="text-amber-600">•</span>
+                <span className="text-amber-400">•</span>
                 {item}
               </li>
             ))}
@@ -93,7 +93,7 @@ function Evaluation({ evaluation }) {
       </div>
 
       {evaluation.honesty_note && (
-        <p className="mt-4 text-sm text-amber-700">
+        <p className="mt-4 text-sm text-amber-300">
           Note: {evaluation.honesty_note}
         </p>
       )}
@@ -122,8 +122,8 @@ function HistoryItem({ session, onOpen, active }) {
         <span
           className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
             session.status === 'completed'
-              ? 'bg-emerald-50 text-emerald-700'
-              : 'bg-amber-50 text-amber-700'
+              ? 'bg-emerald-500/15 text-emerald-300'
+              : 'bg-amber-500/15 text-amber-300'
           }`}
         >
           {session.status === 'completed' ? 'Completed' : 'In progress'}
@@ -286,7 +286,7 @@ export default function Interview() {
       {error && (
         <div
           role="alert"
-          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+          className="rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-300"
         >
           {error}
         </div>
@@ -295,7 +295,7 @@ export default function Interview() {
       {notice && (
         <div
           role="status"
-          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800"
+          className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200"
         >
           {notice}
         </div>
@@ -391,7 +391,7 @@ export default function Interview() {
                 <button
                   type="submit"
                   disabled={creating || !form.role.trim()}
-                  className="inline-flex min-h-12 items-center justify-center rounded-xl bg-ink px-6 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {creating ? 'Generating questions…' : 'Start interview'}
                 </button>
@@ -441,7 +441,7 @@ export default function Interview() {
                   aria-label="Interview progress"
                 >
                   <div
-                    className="h-full rounded-full bg-ink transition-all"
+                    className="h-full rounded-full bg-brand transition-all"
                     style={{
                       width: `${totalCount ? (completedCount / totalCount) * 100 : 0}%`,
                     }}
@@ -510,7 +510,7 @@ export default function Interview() {
                       <button
                         type="submit"
                         disabled={submitting || !answer.trim()}
-                        className="inline-flex min-h-11 items-center justify-center rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         {submitting ? 'Evaluating answer…' : 'Submit answer'}
                       </button>
@@ -573,13 +573,13 @@ export default function Interview() {
               <p className="mt-5 text-sm text-ink-soft">Loading sessions…</p>
             ) : sessionsError ? (
               <div className="mt-5">
-                <p role="alert" className="text-sm text-red-800">
+                <p role="alert" className="text-sm text-red-300">
                   {sessionsError}
                 </p>
                 <button
                   type="button"
                   onClick={refreshSessions}
-                  className="mt-3 rounded-lg border border-line px-3 py-2 text-sm font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                  className="mt-3 rounded-lg border border-line px-3 py-2 text-sm font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
                 >
                   Try again
                 </button>

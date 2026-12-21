@@ -5,7 +5,7 @@ export default function LegalPage({ title, introduction, children }) {
   return (
     <Container size="narrow" className="py-12 sm:py-20">
       <article>
-        <p className="text-sm font-medium text-brand-strong">
+        <p className="text-sm font-medium text-rose">
           Effective 18 December 2026 · Version {LEGAL_POLICY_VERSION}
         </p>
         <h1 className="mt-3 text-3xl sm:text-4xl">{title}</h1>

@@ -127,7 +127,7 @@ export default function Signup() {
               required
               checked={ageConfirmed}
               onChange={(event) => setAgeConfirmed(event.target.checked)}
-              className="mt-1 size-4 rounded border-line accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="mt-1 size-4 rounded border-line accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
             />
             <label htmlFor="age-confirmation" className="text-sm leading-6">
               I confirm that I am at least 18 years old.
@@ -140,13 +140,13 @@ export default function Signup() {
               required
               checked={termsAccepted}
               onChange={(event) => setTermsAccepted(event.target.checked)}
-              className="mt-1 size-4 rounded border-line accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="mt-1 size-4 rounded border-line accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
             />
             <div className="text-sm leading-6">
               <label htmlFor="terms-acceptance">I agree to the Terms of Service.</label>{' '}
               <Link
                 to={LEGAL_PATHS.terms}
-                className="rounded-sm text-brand-strong underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                className="rounded-sm text-rose underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
               >
                 Read the Terms
               </Link>
@@ -159,7 +159,7 @@ export default function Signup() {
               required
               checked={privacyAcknowledged}
               onChange={(event) => setPrivacyAcknowledged(event.target.checked)}
-              className="mt-1 size-4 rounded border-line accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="mt-1 size-4 rounded border-line accent-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
             />
             <div className="text-sm leading-6">
               <label htmlFor="privacy-acknowledgement">
@@ -167,7 +167,7 @@ export default function Signup() {
               </label>{' '}
               <Link
                 to={LEGAL_PATHS.privacy}
-                className="rounded-sm text-brand-strong underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                className="rounded-sm text-rose underline underline-offset-4 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
               >
                 Read the Privacy Policy
               </Link>

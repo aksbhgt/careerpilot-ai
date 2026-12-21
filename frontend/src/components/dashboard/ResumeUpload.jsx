@@ -67,7 +67,7 @@ export default function ResumeUpload({ onChanged }) {
   }
 
   return (
-    <section aria-labelledby="upload-heading" className="rounded-2xl border border-line bg-white p-6 sm:p-8">
+    <section aria-labelledby="upload-heading" className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
       <h2 id="upload-heading" className="text-xl">
         Upload a resume
       </h2>
@@ -88,7 +88,7 @@ export default function ResumeUpload({ onChanged }) {
             disabled={uploading}
             onChange={handleChange}
             aria-describedby={hintId}
-            className="block min-w-0 flex-1 text-sm text-ink-soft file:mr-3 file:h-11 file:cursor-pointer file:rounded-lg file:border-0 file:bg-brand-soft file:px-4 file:text-sm file:font-medium file:text-brand-strong hover:file:bg-brand-soft/60 disabled:opacity-60"
+            className="block min-w-0 flex-1 text-sm text-ink-soft file:mr-3 file:h-11 file:cursor-pointer file:rounded-lg file:border-0 file:bg-brand-soft file:px-4 file:text-sm file:font-medium file:text-rose hover:file:bg-brand-soft/60 disabled:opacity-60"
           />
           <Button type="submit" disabled={!file || uploading}>
             {uploading ? 'Uploading…' : 'Upload resume'}

@@ -68,7 +68,7 @@ export default function PrivacyPolicy() {
           from the account area. For other access, correction, or deletion requests, email{' '}
           <a
             href="mailto:aksbhgt@gmail.com"
-            className="text-brand-strong underline underline-offset-4 hover:text-ink"
+            className="text-rose underline underline-offset-4 hover:text-ink"
           >
             aksbhgt@gmail.com
           </a>
@@ -96,14 +96,14 @@ export default function PrivacyPolicy() {
           For privacy requests or questions, contact Akash Bhagat, the individual operator, at{' '}
           <a
             href="mailto:aksbhgt@gmail.com"
-            className="text-brand-strong underline underline-offset-4 hover:text-ink"
+            className="text-rose underline underline-offset-4 hover:text-ink"
           >
             aksbhgt@gmail.com
           </a>
           . This policy may be updated; its effective date and version identify the current text.
         </p>
         <p>
-          Read the <Link to="/terms" className="text-brand-strong underline underline-offset-4">Terms of Service</Link>.
+          Read the <Link to="/terms" className="text-rose underline underline-offset-4">Terms of Service</Link>.
         </p>
       </LegalSection>
     </LegalPage>

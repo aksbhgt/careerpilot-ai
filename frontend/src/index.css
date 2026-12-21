@@ -1,49 +1,44 @@
 @import "tailwindcss";
 
 @theme {
-  /* Typefaces: Bricolage Grotesque for headings, Figtree for everything else. */
-  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", ui-sans-serif,
-    system-ui, sans-serif;
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
-  /* Colors */
-  --color-paper: #fbfbfe; /* page background */
-  --color-ink: #0f1b3d; /* dark navy text */
-  --color-ink-soft: #55607d; /* secondary text (6:1 contrast on paper) */
-  --color-line: #e3e6f0; /* borders and dividers */
-  --color-brand: #4f46e5; /* indigo accent */
-  --color-brand-strong: #4338ca; /* hover and pressed */
-  --color-brand-soft: #eef0ff; /* light indigo tint */
+  /* Black and maroon. Old names kept so existing pages flip over. */
+  --color-paper: #0a0809; /* page background */
+  --color-ink: #eee9e4; /* main text */
+  --color-ink-soft: #aba3a1; /* secondary text */
+  --color-line: rgb(238 233 228 / 0.16); /* borders */
+  --color-brand: #921830; /* maroon fill: buttons */
+  --color-brand-strong: #b8213f; /* hover and pressed fill */
+  --color-brand-soft: #2a0f16; /* dark maroon tint */
 
-  /* The one motion the base ships with: menus opening. */
+  /* New */
+  --color-maroon: #7a1023; /* big maroon bands */
+  --color-rose: #e2677b; /* accent text and focus rings */
+  --color-bone: #eee9e4;
+  --color-surface: #120e0f; /* cards and inputs */
+  --color-surface-raised: #1a1415;
+
   --animate-menu-in: menu-in 150ms ease-out;
-  --animate-rise: rise 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-rise: rise 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
   @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
   }
   @keyframes menu-in {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
   }
 }
 
 @layer base {
   html {
     scroll-behavior: smooth;
-    scroll-padding-top: 5rem; /* keep anchor targets clear of the sticky navbar */
+    scroll-padding-top: 5rem;
+    background: var(--color-paper);
+    color-scheme: dark;
   }
 
   body {
@@ -51,19 +46,33 @@
     color: var(--color-ink);
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    overflow-x: clip;
+  }
+
+  /* Fine film grain over the whole site. */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    pointer-events: none;
+    opacity: 0.06;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   }
 
   h1,
   h2,
   h3 {
     font-family: var(--font-display);
-    font-weight: 600;
-    letter-spacing: -0.02em;
+    font-weight: 800;
+    font-stretch: 106%;
+    letter-spacing: -0.035em;
     text-wrap: balance;
   }
 
   ::selection {
-    background-color: var(--color-brand-soft);
+    background-color: var(--color-brand);
+    color: #fff;
   }
 }
 

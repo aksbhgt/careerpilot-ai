@@ -92,7 +92,7 @@ export default function ProfileEditor() {
     <section
       aria-labelledby="profile-heading"
       aria-busy={status === 'loading' || saving}
-      className="rounded-2xl border border-line bg-white p-6 sm:p-8"
+      className="rounded-2xl border border-line bg-surface p-6 sm:p-8"
     >
       <h2 id="profile-heading" className="text-xl">
         Profile
@@ -139,10 +139,10 @@ export default function ProfileEditor() {
               onChange={updateField}
               aria-invalid={showValidation && Boolean(errors.full_name)}
               aria-describedby={showValidation && errors.full_name ? 'profile-name-error' : undefined}
-              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-white px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60"
+              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-rose disabled:opacity-60"
             />
             {showValidation && errors.full_name && (
-              <p id="profile-name-error" className="mt-1.5 text-sm text-red-800">
+              <p id="profile-name-error" className="mt-1.5 text-sm text-red-300">
                 {errors.full_name}
               </p>
             )}
@@ -163,10 +163,10 @@ export default function ProfileEditor() {
               onChange={updateField}
               aria-invalid={showValidation && Boolean(errors.course)}
               aria-describedby={showValidation && errors.course ? 'profile-course-error' : undefined}
-              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-white px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60"
+              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-rose disabled:opacity-60"
             />
             {showValidation && errors.course && (
-              <p id="profile-course-error" className="mt-1.5 text-sm text-red-800">
+              <p id="profile-course-error" className="mt-1.5 text-sm text-red-300">
                 {errors.course}
               </p>
             )}

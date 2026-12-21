@@ -42,7 +42,7 @@ function Report({ report }) {
             <li key={`${item.section}-${index}`} className="rounded-lg bg-surface-muted p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-medium">{item.section}</p>
-                <span className="rounded-full bg-white px-2.5 py-1 text-xs font-medium capitalize text-ink-soft">
+                <span className="rounded-full bg-surface px-2.5 py-1 text-xs font-medium capitalize text-ink-soft">
                   {item.status.replace(/_/g, ' ')}
                 </span>
               </div>
@@ -119,7 +119,7 @@ export default function ResumeAnalysis({ resume, onClose }) {
   }
 
   return (
-    <section aria-labelledby="analysis-heading" className="rounded-2xl border border-line bg-white p-6 sm:p-8">
+    <section aria-labelledby="analysis-heading" className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="analysis-heading" className="text-xl">Resume analysis</h2>
@@ -149,7 +149,7 @@ export default function ResumeAnalysis({ resume, onClose }) {
                 maxLength={120}
                 required
                 placeholder="e.g. Python Developer"
-                className="h-11 w-full rounded-lg border border-line bg-white px-3 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
+                className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink outline-none focus:border-brand focus:ring-2 focus:ring-brand/20"
               />
             </div>
             <div className="flex flex-wrap items-center gap-3">

@@ -23,12 +23,12 @@ export default function DashboardLayout() {
     <div className="min-h-screen">
       <a
         href="#dashboard-main"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-sm focus:text-white"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-50 focus:rounded-lg focus:bg-brand focus:px-4 focus:py-2 focus:text-sm focus:text-white"
       >
         Skip to content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-white lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 flex-col border-r border-line bg-surface lg:flex">
         <div className="flex h-16 items-center px-5">
           <Logo to="/dashboard" label="CareerPilot AI dashboard" />
         </div>
@@ -40,7 +40,7 @@ export default function DashboardLayout() {
           <Logo to="/dashboard" label="CareerPilot AI dashboard" />
           <button
             type="button"
-            className="inline-flex size-11 items-center justify-center rounded-lg text-ink hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+            className="inline-flex size-11 items-center justify-center rounded-lg text-ink hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
             aria-label={open ? 'Close menu' : 'Open menu'}
             aria-expanded={open}
             aria-controls="dashboard-menu"
@@ -54,7 +54,7 @@ export default function DashboardLayout() {
         {open && (
           <div
             id="dashboard-menu"
-            className="animate-menu-in max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-line bg-white pt-3"
+            className="animate-menu-in max-h-[calc(100vh-4rem)] overflow-y-auto border-t border-line bg-surface pt-3"
           >
             <SidebarContent meState={meState} onNavigate={close} />
           </div>

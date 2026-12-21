@@ -30,7 +30,7 @@ export default function AccountPanel({ state, onRetry }) {
     <section
       aria-labelledby="account-heading"
       aria-busy={status === 'loading'}
-      className="rounded-2xl border border-line bg-white p-6 sm:p-8"
+      className="rounded-2xl border border-line bg-surface p-6 sm:p-8"
     >
       <h2 id="account-heading" className="text-xl">
         Your account

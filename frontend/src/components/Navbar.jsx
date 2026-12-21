@@ -7,8 +7,8 @@ import Container from './Container'
 import Logo from './Logo'
 
 const linkClass =
-  'rounded-md text-sm font-medium text-ink-soft transition-colors hover:text-ink ' +
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand'
+  'font-mono text-xs uppercase tracking-[0.09em] text-ink-soft transition-colors hover:text-ink ' +
+  'focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-rose'
 
 // Login, signup, dashboard and logout buttons. `mobile` stacks them full width.
 function AuthActions({ mobile = false, onDone = () => {} }) {
@@ -86,7 +86,7 @@ export default function Navbar() {
 
         <button
           type="button"
-          className="inline-flex size-11 items-center justify-center rounded-lg text-ink hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand md:hidden"
+          className="inline-flex size-11 items-center justify-center rounded-lg text-ink hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose md:hidden"
           aria-label={open ? 'Close menu' : 'Open menu'}
           aria-expanded={open}
           aria-controls="mobile-menu"

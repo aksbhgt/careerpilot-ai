@@ -80,7 +80,7 @@ export default function Account() {
         <AccountPanel state={meState} onRetry={meState.retry} />
         <ProfileEditor />
 
-        <section aria-labelledby="data-heading" className="rounded-2xl border border-line bg-white p-6 sm:p-8">
+        <section aria-labelledby="data-heading" className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
           <h2 id="data-heading" className="text-xl">
             What we store
           </h2>
@@ -90,8 +90,8 @@ export default function Account() {
           </p>
         </section>
 
-        <section aria-labelledby="danger-heading" className="rounded-2xl border border-red-200 bg-red-50/40 p-6 sm:p-8">
-          <h2 id="danger-heading" className="text-xl text-red-800">
+        <section aria-labelledby="danger-heading" className="rounded-2xl border border-red-400/30 bg-red-500/10 p-6 sm:p-8">
+          <h2 id="danger-heading" className="text-xl text-red-300">
             Danger zone
           </h2>
           <p className="mt-3 max-w-prose text-ink-soft">

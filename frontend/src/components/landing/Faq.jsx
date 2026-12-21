@@ -36,7 +36,7 @@ export default function Faq() {
         <div className="mt-10 lg:mt-0">
           {faqs.map((item) => (
             <details key={item.question} className="group border-b border-line first:border-t">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-5 text-base font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand [&::-webkit-details-marker]:hidden">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md py-5 text-base font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose [&::-webkit-details-marker]:hidden">
                 {item.question}
                 <svg
                   viewBox="0 0 24 24"

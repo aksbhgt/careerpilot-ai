@@ -4,7 +4,7 @@ export default function ResumeRewriteDemo({ className = '', style }) {
   return (
     <figure
       style={style}
-      className={`rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(15,27,61,0.05),0_20px_40px_-20px_rgba(15,27,61,0.18)] sm:p-7 ${className}`}
+      className={`rounded-2xl border border-line bg-surface p-5 shadow-[0_1px_2px_rgba(15,27,61,0.05),0_20px_40px_-20px_rgba(15,27,61,0.18)] sm:p-7 ${className}`}
     >
       <figcaption className="text-sm font-medium text-ink-soft">
         Example: one line from a project section
@@ -18,7 +18,7 @@ export default function ResumeRewriteDemo({ className = '', style }) {
       </div>
 
       <div className="mt-5">
-        <p className="text-sm font-medium text-brand-strong">Suggested rewrite</p>
+        <p className="text-sm font-medium text-rose">Suggested rewrite</p>
         <p className="mt-2 rounded-lg border-l-2 border-brand bg-brand-soft px-4 py-3 text-base font-medium text-ink">
           Developed a library management system using Java and MySQL.
         </p>

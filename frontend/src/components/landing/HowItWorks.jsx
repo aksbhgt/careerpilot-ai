@@ -24,7 +24,7 @@ export default function HowItWorks() {
           <li key={step.title} className="border-t border-line pt-6">
             <span
               aria-hidden="true"
-              className="flex size-9 items-center justify-center rounded-lg bg-brand-soft font-display text-base font-semibold text-brand-strong"
+              className="flex size-9 items-center justify-center rounded-lg bg-brand-soft font-display text-base font-semibold text-rose"
             >
               {index + 1}
             </span>

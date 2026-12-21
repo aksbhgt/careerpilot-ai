@@ -16,7 +16,7 @@ export default function Field({ label, hint, type = 'text', ...props }) {
           id={id}
           type={isPassword && visible ? 'text' : type}
           aria-describedby={hint ? `${id}-hint` : undefined}
-          className={`h-11 w-full rounded-lg border border-line bg-white px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-brand ${isPassword ? 'pr-16' : ''}`}
+          className={`h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-rose ${isPassword ? 'pr-16' : ''}`}
           {...props}
         />
         {isPassword && (
@@ -24,7 +24,7 @@ export default function Field({ label, hint, type = 'text', ...props }) {
             type="button"
             onClick={() => setVisible(!visible)}
             aria-pressed={visible}
-            className="absolute inset-y-0 right-0 rounded-r-lg px-3 text-sm font-medium text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-brand"
+            className="absolute inset-y-0 right-0 rounded-r-lg px-3 text-sm font-medium text-ink-soft hover:text-ink focus-visible:outline-2 focus-visible:outline-rose"
           >
             {visible ? 'Hide' : 'Show'}
           </button>

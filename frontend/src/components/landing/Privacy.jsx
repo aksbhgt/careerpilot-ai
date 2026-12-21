@@ -39,7 +39,7 @@ function CheckIcon() {
 export default function Privacy() {
   return (
     <Section id="privacy">
-      <div className="rounded-3xl bg-ink px-6 py-12 text-white sm:px-12 sm:py-16 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-16">
+      <div className="rounded-3xl bg-brand px-6 py-12 text-white sm:px-12 sm:py-16 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-16">
         <SectionHeading
           title="Your resume stays yours"
           intro="A resume is personal. Here is exactly what we do with it."
