@@ -273,3 +273,187 @@ def test_profile_endpoints_require_authentication():
         "/api/profile",
         json={"full_name": "Asha"},
     ).status_code == 401
+
+def _welcome_email_setup(monkeypatch, *, outcome="claimed", verified=True, resend_fails=False):
+    from app.routers import account as account_router
+
+    auth_user = SimpleNamespace(
+        id=TEST_USER_ID,
+        email="new-address@example.com",
+        email_confirmed_at="2026-12-21T10:00:00Z" if verified else None,
+        user_metadata={"full_name": "Test User"},
+    )
+
+    event = {
+        "outcome": outcome,
+        "event_id": "event-123",
+        "idempotency_key": "stable-test-key",
+    }
+
+    db = SimpleNamespace(
+        auth=SimpleNamespace(
+            admin=SimpleNamespace(
+                get_user_by_id=Mock(return_value=SimpleNamespace(user=auth_user))
+            )
+        ),
+        rpc=Mock(return_value=SimpleNamespace(
+            execute=Mock(return_value=SimpleNamespace(data=[event]))
+        )),
+        table=Mock(),
+    )
+
+    update_query = Mock()
+    update_query.eq.return_value = update_query
+    update_query.execute.return_value = SimpleNamespace(data=[])
+    db.table.return_value.update.return_value = update_query
+
+    monkeypatch.setattr(
+        account_router,
+        "get_settings",
+        lambda: SimpleNamespace(
+            resend_api_key=SimpleNamespace(
+                get_secret_value=lambda: "re_test_fake"
+            ),
+            frontend_origin="https://preview.example.test",
+        ),
+    )
+
+    calls = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            if resend_fails:
+                raise RuntimeError("Simulated Resend failure")
+
+        def json(self):
+            return {"id": "resend-test-123"}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, **kwargs):
+            calls.append({"url": url, **kwargs})
+            return FakeResponse()
+
+    monkeypatch.setattr(account_router.httpx, "AsyncClient", FakeAsyncClient)
+
+    app.dependency_overrides[get_db] = lambda: db
+    client = TestClient(app)
+
+    return client, db, calls, update_query
+
+
+def test_welcome_email_requires_authentication():
+    response = TestClient(app).post("/api/account/email-change-welcome")
+    assert response.status_code == 401
+
+
+def test_welcome_email_requires_verified_address(monkeypatch, make_token):
+    client, db, calls, _ = _welcome_email_setup(
+        monkeypatch, verified=False
+    )
+
+    try:
+        response = client.post(
+            "/api/account/email-change-welcome",
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 409
+    db.rpc.assert_not_called()
+    assert calls == []
+
+
+def test_welcome_email_already_sent_does_not_resend(monkeypatch, make_token):
+    client, db, calls, _ = _welcome_email_setup(
+        monkeypatch, outcome="already_sent"
+    )
+
+    try:
+        response = client.post(
+            "/api/account/email-change-welcome",
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "already_sent"}
+    assert calls == []
+    db.table.assert_not_called()
+
+
+def test_welcome_email_success_uses_verified_auth_email(monkeypatch, make_token):
+    client, db, calls, update_query = _welcome_email_setup(monkeypatch)
+
+    try:
+        response = client.post(
+            "/api/account/email-change-welcome",
+            json={"recipient": "attacker@example.com"},
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "sent"}
+
+    assert calls[0]["json"]["to"] == ["new-address@example.com"]
+    assert calls[0]["json"]["from"] == "CareerPilot AI <auth@careerpilot-ai.tech>"
+    assert calls[0]["headers"]["Idempotency-Key"] == "stable-test-key"
+    assert "https://preview.example.test/email-logo.png" in calls[0]["json"]["html"]
+
+    db.rpc.assert_called_once()
+    db.table.return_value.update.assert_called_once()
+    assert db.table.return_value.update.call_args.args[0]["status"] == "sent"
+
+
+def test_welcome_email_resend_failure_marks_event_failed(monkeypatch, make_token):
+    client, db, calls, update_query = _welcome_email_setup(
+        monkeypatch, resend_fails=True
+    )
+
+    try:
+        response = client.post(
+            "/api/account/email-change-welcome",
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 503
+    assert len(calls) == 1
+    assert db.table.return_value.update.call_args.args[0]["status"] == "failed"
+
+def test_welcome_email_db_failure_does_not_mark_accepted_email_failed(
+    monkeypatch, make_token
+):
+    client, db, calls, _ = _welcome_email_setup(monkeypatch)
+
+    db.table.return_value.update.return_value.execute.side_effect = RuntimeError(
+        "Database unavailable"
+    )
+
+    try:
+        response = client.post(
+            "/api/account/email-change-welcome",
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 503
+    assert len(calls) == 1
+
+    update = db.table.return_value.update
+    update.assert_called_once()
+    assert update.call_args.args[0]["status"] == "sent"
