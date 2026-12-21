@@ -6,7 +6,7 @@ const ease = [0.2, 0.8, 0.2, 1]
 // An example of the product's core promise: better wording, same facts,
 // and a question instead of an invented number. It plays once when it scrolls
 // into view, then tilts in 3D with the mouse.
-export default function ResumeRewriteDemo({ className = '', style }) {
+export default function ResumeRewriteDemo({ className = '', style, wait = 0 }) {
   const reduce = useReducedMotion()
   const ref = useRef(null)
   const inView = useInView(ref, { once: true, amount: 0.35 })
@@ -23,9 +23,9 @@ export default function ResumeRewriteDemo({ className = '', style }) {
       setStep(4)
       return undefined
     }
-    const timers = [700, 1800, 2500, 3700].map((ms, i) => setTimeout(() => setStep(i + 1), ms))
+    const timers = [700, 1800, 2500, 3700].map((ms, i) => setTimeout(() => setStep(i + 1), ms + wait * 1000))
     return () => timers.forEach(clearTimeout)
-  }, [inView, reduce])
+  }, [inView, reduce, wait])
 
   const onMove = (e) => {
     if (reduce || e.pointerType !== 'mouse') return
@@ -57,7 +57,7 @@ export default function ResumeRewriteDemo({ className = '', style }) {
             className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-brand shadow-[0_0_22px_6px_rgba(146,24,48,0.45)]"
             initial={{ opacity: 0 }}
             animate={inView ? { top: ['0%', '100%'], opacity: [0, 1, 1, 0] } : { opacity: 0 }}
-            transition={{ duration: 1.3, ease: 'easeInOut' }}
+            transition={{ duration: 1.3, delay: wait, ease: 'easeInOut' }}
           />
 
           <figcaption className="text-sm font-medium text-[#7a706e]">

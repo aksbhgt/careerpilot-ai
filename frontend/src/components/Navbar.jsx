@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { motion, useMotionValueEvent, useScroll, useSpring } from 'motion/react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { navLinks } from '../lib/navLinks'
@@ -57,7 +58,18 @@ function AuthActions({ mobile = false, onDone = () => {} }) {
 
 export default function Navbar() {
   const [open, setOpen] = useState(false)
+  const [hidden, setHidden] = useState(false)
   const close = () => setOpen(false)
+
+  // A thin line along the bottom of the bar fills as you scroll down the page.
+  const { scrollY, scrollYProgress } = useScroll()
+  const progress = useSpring(scrollYProgress, { stiffness: 140, damping: 28, mass: 0.4 })
+
+  // The bar slides away while you scroll down and comes back when you scroll up.
+  useMotionValueEvent(scrollY, 'change', (y) => {
+    const previous = scrollY.getPrevious() ?? 0
+    setHidden(y > previous && y > 240)
+  })
 
   // Escape closes the mobile menu.
   useEffect(() => {
@@ -68,7 +80,17 @@ export default function Navbar() {
   }, [open])
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-paper/85 backdrop-blur">
+    <motion.header
+      animate={{ y: hidden && !open ? '-101%' : '0%' }}
+      transition={{ duration: 0.4, ease: [0.2, 0.8, 0.2, 1] }}
+      onFocusCapture={() => setHidden(false)}
+      className="sticky top-0 z-40 border-b border-line bg-paper/85 backdrop-blur"
+    >
+      <motion.div
+        aria-hidden="true"
+        style={{ scaleX: progress }}
+        className="absolute inset-x-0 -bottom-px h-0.5 origin-left bg-rose"
+      />
       <Container className="flex h-16 items-center justify-between gap-6">
         <Logo />
 
@@ -117,6 +139,6 @@ export default function Navbar() {
           </Container>
         </div>
       )}
-    </header>
+    </motion.header>
   )
 }
