@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     # AI provider-neutral request controls
     ai_timeout_s: float = Field(default=25.0, ge=5, le=60)
     ai_max_concurrency: int = Field(default=2, ge=1, le=8)
+    ai_daily_token_budget: int = Field(default=0, ge=0, le=100000000)
 
     # Shared API rate limiting (Upstash Redis REST)
     rate_limit_enabled: bool = False
@@ -57,6 +58,12 @@ class Settings(BaseSettings):
             raise ValueError(
                 "Rate limiting is enabled but Upstash credentials are missing"
             )
+
+        if self.ai_daily_token_budget > 0 and not (has_url and has_token):
+            raise ValueError("AI daily token budget requires Upstash credentials")
+
+        if self.ai_daily_token_budget > 0 and not self.rate_limit_key_prefix:
+            raise ValueError("AI daily token budget requires RATE_LIMIT_KEY_PREFIX")
 
         if self.rate_limit_enabled and not self.rate_limit_key_prefix:
             raise ValueError(

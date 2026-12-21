@@ -88,3 +88,21 @@ def test_extract_text_rejects_invalid_or_incomplete_responses(adapter, payload, 
 
     assert caught.value.code == "ai_bad_output"
     assert caught.value.reason == reason
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"usageMetadata": {"totalTokenCount": 123}}, 123),
+        ({"usageMetadata": {"totalTokenCount": 1}}, 1),
+        ({}, None),
+        ({"usageMetadata": {}}, None),
+        ({"usageMetadata": {"totalTokenCount": 0}}, None),
+        ({"usageMetadata": {"totalTokenCount": -1}}, None),
+        ({"usageMetadata": {"totalTokenCount": "123"}}, None),
+        ({"usageMetadata": {"totalTokenCount": True}}, None),
+        ({"usageMetadata": None}, None),
+    ],
+)
+def test_extract_usage_tokens(adapter, payload, expected):
+    assert adapter.extract_usage_tokens(payload) == expected
