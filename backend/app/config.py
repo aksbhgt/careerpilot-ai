@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     supabase_url: str
     supabase_secret_key: str
 
+    # Transactional email (Resend)
+    resend_api_key: SecretStr | None = None
+
     # Gemini provider configuration
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.1-flash-lite"

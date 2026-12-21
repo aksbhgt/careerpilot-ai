@@ -1,3 +1,9 @@
+from datetime import datetime, timezone
+import hashlib
+import html
+
+import httpx
+from app.config import get_settings
 
 from typing import Annotated
 
@@ -108,3 +114,171 @@ def delete_account(
         status_code=204,
         headers={"Cache-Control": "private, no-store"},
     )
+
+@router.post("/account/email-change-welcome")
+async def send_email_change_welcome(
+    user: CurrentUserDep,
+    db: Annotated[object, Depends(get_db)],
+):
+    settings = get_settings()
+    if not settings.resend_api_key:
+        raise HTTPException(status_code=503, detail="Welcome email service is unavailable.")
+
+    # Always use the verified email from Supabase Auth, never client input.
+    try:
+        response = db.auth.admin.get_user_by_id(user.id)
+        auth_user = getattr(response, "user", None)
+        recipient = getattr(auth_user, "email", None)
+        confirmed_at = getattr(auth_user, "email_confirmed_at", None)
+
+        if str(getattr(auth_user, "id", "")) != user.id:
+            raise RuntimeError("Auth user mismatch")
+        if not recipient or not confirmed_at:
+            raise HTTPException(
+                status_code=409,
+                detail="Your new email address is not verified yet.",
+            )
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="We couldn't verify your email address. Please try again.",
+        ) from None
+
+    recipient = recipient.strip()
+    if not recipient:
+        raise HTTPException(status_code=409, detail="No verified email address is available.")
+
+    # Stable key: retries for this user/address reuse the same Resend idempotency key.
+    key_material = f"email-change-welcome:{user.id}:{recipient.lower()}"
+    idempotency_key = hashlib.sha256(key_material.encode()).hexdigest()
+
+    try:
+        claim = db.rpc(
+            "claim_email_change_welcome",
+            {
+                "p_user_id": user.id,
+                "p_recipient_email": recipient,
+                "p_idempotency_key": idempotency_key,
+            },
+        ).execute()
+
+        rows = claim.data or []
+        if not rows:
+            raise RuntimeError("Email event claim returned no result")
+        event = rows[0]
+        outcome = event["outcome"]
+        event_id = event["event_id"]
+        idempotency_key = event["idempotency_key"]
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Welcome email could not be prepared. Please try again.",
+        ) from None
+
+    if outcome == "already_sent":
+        return {"status": "already_sent"}
+    if outcome != "claimed":
+        raise HTTPException(
+            status_code=503,
+            detail="Welcome email is already being processed. Please try again shortly.",
+        )
+
+    metadata = getattr(auth_user, "user_metadata", None) or {}
+    name = metadata.get("full_name") if isinstance(metadata, dict) else None
+    safe_name = html.escape((name or "there").strip() or "there")
+
+    email_html = f"""\
+<!doctype html>
+<html>
+<body style="margin:0;padding:32px 12px;background:#0B0B0D;font-family:Arial,sans-serif;color:#0B0B0D;">
+  <div style="max-width:560px;margin:0 auto;background:#F0E8D9;padding:36px 32px;">
+    <div style="text-align:center;margin-bottom:18px;">
+      <img
+        src="{settings.frontend_origin}/email-logo.png"
+        alt="CareerPilot AI"
+        width="64"
+        height="64"
+        style="display:inline-block;width:64px;height:64px;border:0;"
+      />
+    </div>
+    <div style="font-size:24px;font-weight:700;letter-spacing:-0.5px;text-align:center;">
+      CareerPilot <span style="color:#7A1023;">AI</span>
+    </div>
+    <div style="height:3px;background:#7A1023;margin:22px 0 28px;"></div>
+    <p style="font-size:16px;">Hello {safe_name},</p>
+    <h1 style="font-size:26px;line-height:1.25;">Your email has been updated.</h1>
+    <p style="font-size:15px;line-height:1.7;color:#514943;">
+      Welcome to your updated CareerPilot AI account. Your new email address
+      has been successfully verified and is now linked to your account.
+    </p>
+    <p style="font-size:14px;line-height:1.7;color:#514943;">
+      You can continue using CareerPilot AI to improve your resume and prepare
+      for your next opportunity.
+    </p>
+    <div style="margin-top:30px;padding-top:20px;border-top:1px solid #D2C7B8;color:#756A63;font-size:12px;">
+      CareerPilot AI · Your next opportunity starts here.
+    </div>
+  </div>
+</body>
+</html>
+"""
+    now = datetime.now(timezone.utc).isoformat()
+
+    # A definite Resend rejection is a delivery failure.
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resend_response = await client.post(
+                "https://api.resend.com/emails",
+                headers={
+                    "Authorization": f"Bearer {settings.resend_api_key.get_secret_value()}",
+                    "Idempotency-Key": idempotency_key,
+                },
+                json={
+                    "from": "CareerPilot AI <auth@careerpilot-ai.tech>",
+                    "to": [recipient],
+                    "subject": "Welcome to your updated CareerPilot AI account",
+                    "html": email_html,
+                },
+            )
+            resend_response.raise_for_status()
+            resend_data = resend_response.json()
+    except Exception:
+        try:
+            db.table("email_change_welcome_events").update(
+                {
+                    "status": "failed",
+                    "locked_until": None,
+                    "last_error": "Email delivery failed",
+                    "updated_at": now,
+                }
+            ).eq("id", event_id).execute()
+        except Exception:
+            pass
+
+        raise HTTPException(
+            status_code=503,
+            detail="Your email was changed, but the welcome email couldn't be sent. Please retry.",
+        ) from None
+
+    # Resend accepted the message. Never mark it failed just because
+    # persisting the successful delivery result fails.
+    try:
+        db.table("email_change_welcome_events").update(
+            {
+                "status": "sent",
+                "resend_email_id": resend_data.get("id"),
+                "sent_at": now,
+                "locked_until": None,
+                "updated_at": now,
+                "last_error": None,
+            }
+        ).eq("id", event_id).execute()
+    except Exception:
+        raise HTTPException(
+            status_code=503,
+            detail="Your welcome email was accepted, but its delivery status could not be recorded. Please contact support if needed.",
+        ) from None
+
+    return {"status": "sent"}
