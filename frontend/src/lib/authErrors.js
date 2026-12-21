@@ -10,6 +10,8 @@ const messages = {
   same_password: 'Choose a password different from your current one.',
   session_not_found: 'This reset link has expired. Request a new one on the forgot password page.',
   signup_disabled: 'Sign up is closed right now. Please try again later.',
+  otp_expired: 'This verification code is invalid or has expired.',
+  email_exists: 'That email address is already associated with another account.',
 }
 
 export function authErrorMessage(error) {

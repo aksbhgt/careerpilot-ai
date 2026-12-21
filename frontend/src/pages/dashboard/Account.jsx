@@ -4,6 +4,7 @@ import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import AccountPanel from '../../components/dashboard/AccountPanel'
 import ConfirmDialog from '../../components/dashboard/ConfirmDialog'
+import EmailChangeSection from '../../components/dashboard/EmailChangeSection'
 import ProfileEditor from '../../components/dashboard/ProfileEditor'
 import SessionExpiredNotice from '../../components/dashboard/SessionExpiredNotice'
 import Field from '../../components/Field'
@@ -78,6 +79,7 @@ export default function Account() {
 
       <div className="mt-8 space-y-6">
         <AccountPanel state={meState} onRetry={meState.retry} />
+        <EmailChangeSection meState={meState} />
         <ProfileEditor />
 
         <section aria-labelledby="data-heading" className="rounded-2xl border border-line bg-surface p-6 sm:p-8">

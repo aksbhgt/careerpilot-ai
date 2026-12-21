@@ -15,11 +15,13 @@ function Row({ label, children }) {
 
 // Shows the account details returned by GET /api/me, with a clear state for every outcome.
 export default function AccountPanel({ state, onRetry, showAccountId = true }) {
-  const { signOut } = useAuth()
+  const { user, signOut } = useAuth()
   const navigate = useNavigate()
   const { status, me, error, slow } = state
 
   const sessionProblem = error?.code === 'unauthorized' || error?.code === 'not_signed_in'
+  const showVerificationStatus = status === 'ready' && user && user.id === me.id
+  const isEmailVerified = Boolean(user?.email_confirmed_at)
 
   async function handleLoginAgain() {
     await signOut()
@@ -56,7 +58,20 @@ export default function AccountPanel({ state, onRetry, showAccountId = true }) {
         <>
           <dl className="mt-5">
             <Row label="Email">
-              <span className="break-all">{me.email}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="break-all">{me.email}</span>
+                {showVerificationStatus && (
+                  <span
+                    className={`inline-flex items-center border px-2 py-0.5 font-mono text-[11px] font-medium tracking-[0.08em] uppercase ${
+                      isEmailVerified
+                        ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200'
+                        : 'border-maroon bg-maroon/35 text-rose'
+                    }`}
+                  >
+                    {isEmailVerified ? 'Verified' : 'Unverified'}
+                  </span>
+                )}
+              </div>
             </Row>
             {showAccountId && (
               <Row label="Account ID">
