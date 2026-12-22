@@ -22,12 +22,20 @@ export function getSnowflakeCount({ reducedMotion, isMobile }) {
   return isMobile ? 18 : 34
 }
 
-// Small testable controller for the music toggle. Accepts an audio-like object:
-// { volume, muted, loop, paused, play(), pause(), addEventListener(), removeEventListener() }
+// Decorations are limited to landing + dashboard routes.
+export function shouldShowChristmasDecorations(pathname = '/') {
+  if (typeof pathname !== 'string') return false
+  if (pathname === '/') return true
+  return pathname === '/dashboard' || pathname.startsWith('/dashboard/')
+}
+
+// Small testable controller for background music. Accepts an audio-like object:
+// { volume, muted, loop, paused, error, play(), pause(), addEventListener(), removeEventListener() }
 export function createChristmasAudioController(audio, { defaultVolume = CHRISTMAS_DEFAULT_VOLUME } = {}) {
   let unavailable = false
   let error = null
   let userEnabled = false
+  let hasStarted = false
 
   function sync() {
     if (!audio) return
@@ -46,6 +54,7 @@ export function createChristmasAudioController(audio, { defaultVolume = CHRISTMA
       muted: Boolean(audio?.muted),
       volume: audio?.volume ?? defaultVolume,
       userEnabled,
+      hasStarted,
     }
   }
 
@@ -55,11 +64,10 @@ export function createChristmasAudioController(audio, { defaultVolume = CHRISTMA
     try {
       await audio.play()
       userEnabled = true
+      hasStarted = true
       error = null
     } catch (e) {
-      // Missing file / autoplay-policy / decode errors are handled gracefully.
       error = e?.message || 'Audio unavailable'
-      // If the media is missing/broken, mark unavailable when we can tell.
       const code = audio?.error?.code
       const networkOrDecode = code === 1 || code === 2 || code === 3 || code === 4
       if (networkOrDecode) unavailable = true
@@ -74,17 +82,29 @@ export function createChristmasAudioController(audio, { defaultVolume = CHRISTMA
     return getState()
   }
 
-  async function togglePlay() {
+  // Called on a genuine user interaction (first website interaction / mute toggle).
+  // Does not force autoplay outside an interaction.
+  async function startFromInteraction() {
     if (!audio || unavailable) return getState()
-    if (audio.paused) return play()
-    pause()
-    userEnabled = false
-    return getState()
+    if (!audio.paused) {
+      userEnabled = true
+      hasStarted = true
+      return getState()
+    }
+    return play()
   }
 
-  function toggleMute() {
+  async function toggleMute() {
     if (!audio || unavailable) return getState()
     audio.muted = !audio.muted
+    // Mute/unmute is a genuine user interaction; if music hasn't started yet, try starting.
+    if (!hasStarted && !audio.muted) {
+      return startFromInteraction()
+    }
+    if (!hasStarted && audio.muted) {
+      // User chose mute before start; remember preference but don't force playback.
+      return getState()
+    }
     return getState()
   }
 
@@ -94,7 +114,6 @@ export function createChristmasAudioController(audio, { defaultVolume = CHRISTMA
       if (!audio.paused) pause()
       return getState()
     }
-    // Only resume if the user explicitly enabled music before hiding.
     if (userEnabled) return play()
     return getState()
   }
@@ -110,7 +129,7 @@ export function createChristmasAudioController(audio, { defaultVolume = CHRISTMA
     getState,
     play,
     pause,
-    togglePlay,
+    startFromInteraction,
     toggleMute,
     handleVisibilityChange,
     markUnavailable,

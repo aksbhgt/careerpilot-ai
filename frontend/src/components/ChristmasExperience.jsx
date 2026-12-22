@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useReducedMotion } from 'motion/react'
 import {
   CHRISTMAS_AUDIO_SRC,
@@ -6,6 +7,7 @@ import {
   createChristmasAudioController,
   getSnowflakeCount,
   isChristmasActive,
+  shouldShowChristmasDecorations,
   shouldShowSnow,
 } from '../lib/christmas'
 
@@ -112,7 +114,7 @@ function CornerDecor({ className, children }) {
   )
 }
 
-function Decorations() {
+function GlobalDecorations() {
   // Small, tasteful edge decorations using palette accents; no interaction, no layout impact.
   const item = 'opacity-70 drop-shadow-[0_0_10px_rgba(122,16,35,0.15)]'
   return (
@@ -167,10 +169,78 @@ function Decorations() {
   )
 }
 
+function StringLights() {
+  // Warm glowing string lights across top edge. Decorative only.
+  const bulbs = [
+    { x: 6, y: 18, c: '#F6D28A' },
+    { x: 14, y: 24, c: '#E8B3B8' },
+    { x: 22, y: 17, c: '#F5F1E8' },
+    { x: 30, y: 25, c: '#D89AA0' },
+    { x: 38, y: 18, c: '#F6D28A' },
+    { x: 46, y: 24, c: '#F5F1E8' },
+    { x: 54, y: 17, c: '#E8B3B8' },
+    { x: 62, y: 25, c: '#F6D28A' },
+    { x: 70, y: 18, c: '#F5F1E8' },
+    { x: 78, y: 24, c: '#D89AA0' },
+    { x: 86, y: 17, c: '#F6D28A' },
+    { x: 94, y: 22, c: '#F5F1E8' },
+  ]
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[6] select-none">
+      <svg className="h-10 w-full sm:h-12" viewBox="0 0 100 30" preserveAspectRatio="none">
+        <path d="M0,6 C10,18 20,18 30,10 C40,2 50,2 60,10 C70,18 80,18 90,10 L100,14" fill="none" stroke="#F5F1E8" strokeOpacity="0.28" strokeWidth="0.35" />
+        {bulbs.map((b, i) => (
+          <g key={i}>
+            <line x1={b.x} y1={b.y - 4} x2={b.x} y2={b.y - 1} stroke="#F5F1E8" strokeOpacity="0.35" strokeWidth="0.25" />
+            <ellipse cx={b.x} cy={b.y} rx="1.1" ry="1.6" fill={b.c} fillOpacity="0.9" />
+            <ellipse cx={b.x} cy={b.y} rx="2.2" ry="2.8" fill={b.c} fillOpacity="0.18" />
+          </g>
+        ))}
+      </svg>
+      <div className="absolute inset-x-0 top-0 h-8 bg-[radial-gradient(ellipse_at_top,rgba(246,210,138,0.10),transparent_65%)]" />
+    </div>
+  )
+}
+
+function PageDecorations() {
+  // Landing/dashboard-only: warm lights + small trees. Subtle, behind content.
+  return (
+    <>
+      <StringLights />
+      <CornerDecor className="bottom-6 left-2 hidden sm:block">
+        <svg width="52" height="70" viewBox="0 0 52 70" fill="none" className="opacity-60">
+          <path d="M26 6l10 12H16L26 6Z" fill="#7A1023" fillOpacity=".35" />
+          <path d="M26 15l13 15H13l13-15Z" fill="#7A1023" fillOpacity=".30" />
+          <path d="M26 27l16 18H10l16-18Z" fill="#7A1023" fillOpacity=".25" />
+          <rect x="22" y="45" width="8" height="12" rx="1" fill="#F5F1E8" fillOpacity=".20" />
+          <circle cx="26" cy="6" r="2.2" fill="#F6D28A" fillOpacity=".85" />
+          <circle cx="26" cy="6" r="4.5" fill="#F6D28A" fillOpacity=".15" />
+          <circle cx="20" cy="28" r="1.2" fill="#F6D28A" fillOpacity=".55" />
+          <circle cx="32" cy="34" r="1.2" fill="#F5F1E8" fillOpacity=".45" />
+          <circle cx="24" cy="40" r="1.2" fill="#E8B3B8" fillOpacity=".45" />
+        </svg>
+      </CornerDecor>
+      <CornerDecor className="bottom-6 right-2 hidden lg:block">
+        <svg width="46" height="62" viewBox="0 0 52 70" fill="none" className="opacity-45">
+          <path d="M26 6l10 12H16L26 6Z" fill="#7A1023" fillOpacity=".32" />
+          <path d="M26 15l13 15H13l13-15Z" fill="#7A1023" fillOpacity=".26" />
+          <path d="M26 27l16 18H10l16-18Z" fill="#7A1023" fillOpacity=".20" />
+          <rect x="22" y="45" width="8" height="12" rx="1" fill="#F5F1E8" fillOpacity=".18" />
+          <circle cx="26" cy="6" r="2.2" fill="#F6D28A" fillOpacity=".75" />
+          <circle cx="31" cy="29" r="1.1" fill="#F6D28A" fillOpacity=".5" />
+          <circle cx="21" cy="38" r="1.1" fill="#F5F1E8" fillOpacity=".4" />
+        </svg>
+      </CornerDecor>
+    </>
+  )
+}
+
 export default function ChristmasExperience() {
   const reducedMotion = useReducedMotion()
   const now = useNow(60_000)
   const active = isChristmasActive(now)
+  const { pathname } = useLocation()
+  const showDecorations = active && shouldShowChristmasDecorations(pathname)
 
   const audioRef = useRef(null)
   const controllerRef = useRef(null)
@@ -182,6 +252,7 @@ export default function ChristmasExperience() {
     muted: false,
     volume: CHRISTMAS_DEFAULT_VOLUME,
     userEnabled: false,
+    hasStarted: false,
   })
 
   // Create audio + controller only when active.
@@ -215,6 +286,31 @@ export default function ChristmasExperience() {
     }
   }, [active])
 
+  // Start music on the visitor's first genuine interaction (no forced autoplay).
+  useEffect(() => {
+    if (!active) return undefined
+    let done = false
+    const handler = async () => {
+      if (done) return
+      const controller = controllerRef.current
+      if (!controller || !controller.getState().available) return
+      // First genuine interaction: attempt playback once.
+      done = true
+      remove()
+      const result = await controller.startFromInteraction()
+      setAudioState(result)
+    }
+    const remove = () => {
+      document.removeEventListener('pointerdown', handler)
+      document.removeEventListener('keydown', handler)
+      document.removeEventListener('touchstart', handler)
+    }
+    document.addEventListener('pointerdown', handler, { passive: true })
+    document.addEventListener('keydown', handler)
+    document.addEventListener('touchstart', handler, { passive: true })
+    return remove
+  }, [active])
+
   // Pause when tab hidden; resume only if user had enabled music.
   useEffect(() => {
     if (!active) return undefined
@@ -242,53 +338,33 @@ export default function ChristmasExperience() {
   }, [active])
 
   const showSnow = shouldShowSnow({ active, reducedMotion })
-  const label = useMemo(() => {
-    if (!active) return ''
-    if (audioState.unavailable) return 'Music unavailable'
-    return audioState.playing ? 'Pause Christmas music' : 'Play Christmas music'
-  }, [active, audioState.playing, audioState.unavailable])
 
   if (!active) return null
 
-  async function handleTogglePlay() {
+  async function handleToggleMute() {
     const controller = controllerRef.current
     if (!controller) return
-    const result = await controller.togglePlay()
+    const result = await controller.toggleMute()
     setAudioState(result)
-  }
-
-  function handleToggleMute() {
-    const controller = controllerRef.current
-    if (!controller) return
-    setAudioState(controller.toggleMute())
   }
 
   return (
     <>
       {showSnow && <SnowCanvas reducedMotion={reducedMotion} />}
-      <Decorations />
+      <GlobalDecorations />
+      {showDecorations && <PageDecorations />}
 
-      <div className="pointer-events-none fixed bottom-4 right-4 z-40 flex max-w-[calc(100vw-2rem)] items-center gap-2">
+      <div className="pointer-events-none fixed bottom-4 right-4 z-40">
         <div className="pointer-events-auto flex items-center gap-2 border border-bone/20 bg-[#14100f]/90 px-2 py-2 text-bone shadow-[0_8px_24px_rgba(0,0,0,0.25)] backdrop-blur">
           <span aria-hidden="true" className="pl-1 text-sm text-[#7A1023]">❄</span>
           <button
             type="button"
-            onClick={handleTogglePlay}
-            disabled={audioState.unavailable}
-            aria-label={label}
-            aria-pressed={audioState.playing}
-            className="inline-flex h-9 items-center border border-bone/20 px-3 font-mono text-[11px] tracking-[0.08em] uppercase transition-colors hover:border-[#7A1023] hover:text-bone disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
-          >
-            {audioState.unavailable ? 'No audio' : audioState.playing ? 'Pause' : 'Play'}
-          </button>
-          <button
-            type="button"
             onClick={handleToggleMute}
-            disabled={audioState.unavailable || !audioState.userEnabled && !audioState.playing}
+            disabled={audioState.unavailable}
             aria-label={audioState.muted ? 'Unmute Christmas music' : 'Mute Christmas music'}
             aria-pressed={audioState.muted}
             className="inline-flex h-9 w-9 items-center justify-center border border-bone/20 text-bone/80 transition-colors hover:border-[#7A1023] hover:text-bone disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
-            title={audioState.muted ? 'Unmute' : 'Mute'}
+            title={audioState.unavailable ? 'Music unavailable' : audioState.muted ? 'Unmute music' : 'Mute music'}
           >
             {audioState.muted ? (
               <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -300,6 +376,9 @@ export default function ChristmasExperience() {
               </svg>
             )}
           </button>
+          <span className="pr-1 font-mono text-[10px] tracking-[0.08em] text-bone/55 uppercase">
+            {audioState.unavailable ? 'No audio' : audioState.muted ? 'Muted' : 'Music'}
+          </span>
         </div>
       </div>
     </>
