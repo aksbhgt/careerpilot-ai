@@ -1,5 +1,6 @@
 # CareerPilot AI
 
+\n**Live site:** https://careerpilot-ai.tech
 CareerPilot AI is a web application that helps Indian students and freshers prepare job applications with resume feedback, resume improvement, and interview practice. It is built as a Vite/React frontend with a FastAPI backend and Supabase for authentication and data storage.
 
 **Brand reference:** maroon `#7A1023`, black `#000000`, bone/off-white `#F5F1E8` (use consistently where UI branding is updated).
