@@ -4,9 +4,12 @@ import {
   CHRISTMAS_DEFAULT_VOLUME,
   CHRISTMAS_END_MS,
   CHRISTMAS_START_MS,
+  SNOW_END_MS,
   createChristmasAudioController,
   getSnowflakeCount,
   isChristmasActive,
+  isChristmasThemeActive,
+  isSnowActive,
   shouldShowChristmasDecorations,
   shouldShowSnow,
 } from '../src/lib/christmas.js'
@@ -32,13 +35,32 @@ function fakeAudio({ failPlay = false, failCode = null } = {}) {
   }
 }
 
-test('Christmas theme is active during configured IST window and expires automatically', () => {
-  assert.equal(isChristmasActive(new Date(CHRISTMAS_START_MS - 1)), false)
-  assert.equal(isChristmasActive(new Date(CHRISTMAS_START_MS)), true)
-  assert.equal(isChristmasActive(new Date('2026-12-25T10:00:00.000Z')), true)
-  assert.equal(isChristmasActive(new Date(CHRISTMAS_END_MS - 1)), true)
-  assert.equal(isChristmasActive(new Date(CHRISTMAS_END_MS)), false) // exclusive
-  assert.equal(isChristmasActive(new Date('2027-01-05T00:00:00.000Z')), false)
+test('Christmas theme/decorations/music window expires at Jan 2 00:00 IST (exclusive)', () => {
+  assert.equal(isChristmasThemeActive(new Date(CHRISTMAS_START_MS - 1)), false)
+  assert.equal(isChristmasThemeActive(new Date(CHRISTMAS_START_MS)), true) // 2026-12-22 00:00 IST
+  assert.equal(isChristmasActive(new Date(CHRISTMAS_START_MS)), true) // alias
+  assert.equal(isChristmasThemeActive(new Date('2026-12-25T10:00:00.000Z')), true)
+  // 2027-01-01 23:59:59 IST is still active
+  assert.equal(isChristmasThemeActive(new Date(Date.parse('2027-01-01T18:29:59.000Z'))), true)
+  assert.equal(isChristmasThemeActive(new Date(CHRISTMAS_END_MS - 1)), true)
+  // 2027-01-02 00:00:00 IST is exclusive end
+  assert.equal(isChristmasThemeActive(new Date(CHRISTMAS_END_MS)), false)
+  assert.equal(isChristmasThemeActive(new Date('2027-01-05T00:00:00.000Z')), false)
+})
+
+test('Snowfall remains active until Feb 2 00:00 IST (exclusive) while theme stops earlier', () => {
+  assert.equal(isSnowActive(new Date(CHRISTMAS_START_MS - 1)), false)
+  assert.equal(isSnowActive(new Date(CHRISTMAS_START_MS)), true)
+  // After Christmas theme ends, snow continues.
+  assert.equal(isChristmasThemeActive(new Date(CHRISTMAS_END_MS)), false)
+  assert.equal(isSnowActive(new Date(CHRISTMAS_END_MS)), true)
+  assert.equal(isSnowActive(new Date('2027-01-15T12:00:00.000Z')), true)
+  // Feb 1 2027 IST inclusive (last moment before Feb 2 00:00 IST)
+  assert.equal(isSnowActive(new Date(Date.parse('2027-02-01T18:29:59.000Z'))), true)
+  assert.equal(isSnowActive(new Date(SNOW_END_MS - 1)), true)
+  // Feb 2 2027 00:00 IST exclusive
+  assert.equal(isSnowActive(new Date(SNOW_END_MS)), false)
+  assert.equal(isSnowActive(new Date('2027-02-02T00:00:00.000Z')), false)
 })
 
 test('audio does not autoplay; it starts on first genuine interaction', async () => {
