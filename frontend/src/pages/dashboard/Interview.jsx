@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import Alert from '../../components/Alert'
+import Button from '../../components/Button'
+import Field from '../../components/Field'
+import Rise from '../../components/fx/Rise'
+import ScoreBadge from '../../components/fx/ScoreBadge'
+import SplitWords from '../../components/fx/SplitWords'
+import Tilt from '../../components/fx/Tilt'
+import Typewriter from '../../components/fx/Typewriter'
+import Working from '../../components/fx/Working'
 import { api } from '../../lib/api'
+import { celebrate } from '../../lib/confetti'
+
+const ease = [0.2, 0.8, 0.2, 1]
 
 const initialForm = {
   role: '',
@@ -7,6 +20,12 @@ const initialForm = {
   focus: 'mixed',
   count: 8,
 }
+
+const labelClass = 'mb-2 block font-mono text-xs tracking-[0.09em] text-ink-soft uppercase'
+const eyebrow = 'font-mono text-xs tracking-[0.09em] text-ink-soft uppercase'
+const chip = 'border border-bone/25 px-2.5 py-1 font-mono text-[11px] tracking-[0.09em] text-ink-soft uppercase'
+const selectClass =
+  'h-12 w-full appearance-none rounded-none border border-line bg-paper px-3.5 pr-10 text-base text-ink transition-colors hover:border-bone/40 focus-visible:border-rose focus-visible:outline-none'
 
 function formatDate(value) {
   if (!value) return ''
@@ -28,14 +47,32 @@ function scoreLabel(score) {
   return 'Keep practising'
 }
 
+function SelectBox({ children, ...props }) {
+  return (
+    <div className="relative">
+      <select {...props} className={`${selectClass} ${props.className || ''}`}>
+        {children}
+      </select>
+      <svg
+        viewBox="0 0 24 24"
+        className="pointer-events-none absolute top-1/2 right-3.5 size-4 -translate-y-1/2 text-ink-soft"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        aria-hidden="true"
+      >
+        <path d="M6 9l6 6 6-6" />
+      </svg>
+    </div>
+  )
+}
+
 function Score({ value }) {
   return (
-    <div className="flex items-center gap-3">
-      <div className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-brand text-2xl font-semibold text-white">
-        {Math.round(value)}
-      </div>
+    <div className="flex items-center gap-4">
+      <ScoreBadge value={value} />
       <div>
-        <p className="font-semibold text-ink">{scoreLabel(value)}</p>
+        <p className="font-display text-lg font-bold text-ink">{scoreLabel(value)}</p>
         <p className="text-sm text-ink-soft">Out of 10</p>
       </div>
     </div>
@@ -46,13 +83,11 @@ function Evaluation({ evaluation }) {
   if (!evaluation) return null
 
   return (
-    <section className="mt-6 rounded-2xl border border-line bg-surface p-5 sm:p-6">
+    <section className="mt-6 border border-bone/25 border-t-2 border-t-brand bg-surface-raised p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
-            AI feedback
-          </p>
-          <h3 className="mt-1 text-lg font-semibold text-ink">Your evaluation</h3>
+          <p className={eyebrow}>AI feedback</p>
+          <h3 className="mt-1 text-xl">Your evaluation</h3>
         </div>
         <Score value={evaluation.score} />
       </div>
@@ -62,10 +97,10 @@ function Evaluation({ evaluation }) {
           <h4 className="font-semibold text-ink">What you did well</h4>
           <ul className="mt-2 space-y-2">
             {evaluation.strengths.map((item, index) => (
-              <li key={index} className="flex gap-2 text-sm text-ink-soft">
+              <Rise as="li" key={index} delay={index * 0.08} y={12} className="flex gap-2 text-sm text-ink-soft">
                 <span className="text-emerald-400">✓</span>
                 {item}
-              </li>
+              </Rise>
             ))}
           </ul>
         </div>
@@ -76,21 +111,21 @@ function Evaluation({ evaluation }) {
           <h4 className="font-semibold text-ink">Areas to improve</h4>
           <ul className="mt-2 space-y-2">
             {evaluation.gaps.map((item, index) => (
-              <li key={index} className="flex gap-2 text-sm text-ink-soft">
+              <Rise as="li" key={index} delay={index * 0.08} y={12} className="flex gap-2 text-sm text-ink-soft">
                 <span className="text-amber-400">•</span>
                 {item}
-              </li>
+              </Rise>
             ))}
           </ul>
         </div>
       )}
 
-      <div className="mt-5 rounded-xl bg-surface-muted p-4">
+      <Rise className="mt-5 border-l-2 border-rose bg-maroon/30 p-4">
         <h4 className="font-semibold text-ink">Improved answer</h4>
         <p className="mt-2 whitespace-pre-wrap text-sm leading-7 text-ink-soft">
           {evaluation.improved_answer}
         </p>
-      </div>
+      </Rise>
 
       {evaluation.honesty_note && (
         <p className="mt-4 text-sm text-amber-300">
@@ -101,15 +136,19 @@ function Evaluation({ evaluation }) {
   )
 }
 
-function HistoryItem({ session, onOpen, active }) {
+function HistoryItem({ session, onOpen, active, index }) {
   return (
-    <button
+    <motion.button
       type="button"
       onClick={() => onOpen(session.id)}
-      className={`w-full rounded-xl border p-4 text-left transition ${
+      initial={{ opacity: 0, x: 20 }}
+      animate={{ opacity: 1, x: 0 }}
+      transition={{ duration: 0.5, delay: 0.1 + index * 0.06, ease }}
+      whileHover={{ x: 3 }}
+      className={`relative block w-full border p-4 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose ${
         active
-          ? 'border-ink bg-surface-muted'
-          : 'border-line bg-surface hover:border-ink/40'
+          ? 'border-rose bg-maroon/40'
+          : 'border-line bg-surface hover:border-bone/40'
       }`}
     >
       <div className="flex items-start justify-between gap-3">
@@ -120,10 +159,10 @@ function HistoryItem({ session, onOpen, active }) {
           </p>
         </div>
         <span
-          className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
+          className={`shrink-0 border px-2 py-1 font-mono text-[11px] tracking-[0.09em] uppercase ${
             session.status === 'completed'
-              ? 'bg-emerald-500/15 text-emerald-300'
-              : 'bg-amber-500/15 text-amber-300'
+              ? 'border-emerald-400/40 text-emerald-300'
+              : 'border-amber-400/40 text-amber-300'
           }`}
         >
           {session.status === 'completed' ? 'Completed' : 'In progress'}
@@ -134,7 +173,7 @@ function HistoryItem({ session, onOpen, active }) {
           Overall score: <strong className="text-ink">{session.overall_score}/10</strong>
         </p>
       )}
-    </button>
+    </motion.button>
   )
 }
 
@@ -260,6 +299,10 @@ export default function Interview() {
       setAnswer('')
       await refreshSessions()
       setNotice('Your answer has been evaluated and saved.')
+
+      // Celebrate a finished session or a strong answer.
+      const latest = (updated.answers || []).find((item) => item.index === nextQuestion.index)
+      if (updated.status === 'completed' || latest?.evaluation?.score >= 8) celebrate()
     } catch (err) {
       setError(getErrorMessage(err))
     } finally {
@@ -274,56 +317,52 @@ export default function Interview() {
   return (
     <div className="mx-auto w-full max-w-6xl space-y-7 pb-10">
       <header>
-        <p className="text-sm font-medium text-ink-soft">Career preparation</p>
-        <h1 className="mt-1 text-3xl font-semibold tracking-tight text-ink">
-          Interview prep
-        </h1>
-        <p className="mt-2 max-w-2xl text-sm leading-6 text-ink-soft">
+        <motion.p
+          initial={{ opacity: 0, y: 10 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.5, ease }}
+          className={eyebrow}
+        >
+          Career preparation
+        </motion.p>
+        <SplitWords as="h1" text="Interview prep" className="mt-2 text-4xl sm:text-6xl" />
+        <motion.p
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.7, delay: 0.25, ease }}
+          className="mt-3 max-w-2xl text-base leading-7 text-ink-soft"
+        >
           Practise role-specific interview questions and receive AI-powered feedback on your answers.
-        </p>
+        </motion.p>
       </header>
 
-      {error && (
-        <div
-          role="alert"
-          className="rounded-xl border border-red-400/30 bg-red-500/10 px-4 py-3 text-sm text-red-300"
-        >
-          {error}
-        </div>
-      )}
-
-      {notice && (
-        <div
-          role="status"
-          className="rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-200"
-        >
-          {notice}
-        </div>
-      )}
+      {error && <Alert>{error}</Alert>}
+      {notice && <Alert tone="success">{notice}</Alert>}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-        <main className="min-w-0 space-y-6">
-          {!session && (
-            <section className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
-                  New practice session
-                </p>
-                <h2 className="mt-2 text-xl font-semibold text-ink">
-                  Prepare for your target role
-                </h2>
-                <p className="mt-2 text-sm text-ink-soft">
-                  Generate a tailored interview with questions based on your target role and experience level.
-                </p>
-              </div>
-
-              <form onSubmit={createSession} className="mt-6 space-y-5">
+        <div className="min-w-0 space-y-6">
+          <AnimatePresence mode="wait">
+            {!session && (
+              <motion.section
+                key="new"
+                initial={{ opacity: 0, y: 30, rotateX: 8 }}
+                animate={{ opacity: 1, y: 0, rotateX: 0 }}
+                exit={{ opacity: 0, y: -20, transition: { duration: 0.2 } }}
+                transition={{ duration: 0.7, ease }}
+                style={{ transformOrigin: '50% 0%' }}
+                className="border border-bone/25 border-t-4 border-t-brand bg-surface p-5 sm:p-7"
+              >
                 <div>
-                  <label htmlFor="role" className="mb-2 block text-sm font-medium text-ink">
-                    Target job role
-                  </label>
-                  <input
-                    id="role"
+                  <p className={eyebrow}>New practice session</p>
+                  <h2 className="mt-2 text-2xl">Prepare for your target role</h2>
+                  <p className="mt-2 text-sm text-ink-soft">
+                    Generate a tailored interview with questions based on your target role and experience level.
+                  </p>
+                </div>
+
+                <form onSubmit={createSession} className="auth-stagger-form mt-6 space-y-5">
+                  <Field
+                    label="Target job role"
                     name="role"
                     value={form.role}
                     onChange={updateForm}
@@ -331,98 +370,79 @@ export default function Interview() {
                     maxLength={100}
                     required
                     placeholder="e.g. Python Developer"
-                    className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none transition placeholder:text-ink-soft/60 focus:border-ink"
                   />
-                </div>
 
-                <div className="grid gap-5 sm:grid-cols-2">
-                  <div>
-                    <label htmlFor="level" className="mb-2 block text-sm font-medium text-ink">
-                      Experience level
-                    </label>
-                    <select
-                      id="level"
-                      name="level"
-                      value={form.level}
-                      onChange={updateForm}
-                      className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none focus:border-ink"
-                    >
-                      <option value="intern">Intern</option>
-                      <option value="fresher">Fresher</option>
-                      <option value="junior">Junior</option>
-                    </select>
+                  <div className="grid gap-5 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="level" className={labelClass}>
+                        Experience level
+                      </label>
+                      <SelectBox id="level" name="level" value={form.level} onChange={updateForm}>
+                        <option value="intern">Intern</option>
+                        <option value="fresher">Fresher</option>
+                        <option value="junior">Junior</option>
+                      </SelectBox>
+                    </div>
+
+                    <div>
+                      <label htmlFor="focus" className={labelClass}>
+                        Interview focus
+                      </label>
+                      <SelectBox id="focus" name="focus" value={form.focus} onChange={updateForm}>
+                        <option value="mixed">Technical + HR</option>
+                        <option value="technical">Technical</option>
+                        <option value="hr">HR</option>
+                      </SelectBox>
+                    </div>
                   </div>
 
-                  <div>
-                    <label htmlFor="focus" className="mb-2 block text-sm font-medium text-ink">
-                      Interview focus
+                  <div className="sm:max-w-xs">
+                    <label htmlFor="count" className={labelClass}>
+                      Number of questions
                     </label>
-                    <select
-                      id="focus"
-                      name="focus"
-                      value={form.focus}
-                      onChange={updateForm}
-                      className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none focus:border-ink"
-                    >
-                      <option value="mixed">Technical + HR</option>
-                      <option value="technical">Technical</option>
-                      <option value="hr">HR</option>
-                    </select>
+                    <SelectBox id="count" name="count" value={form.count} onChange={updateForm}>
+                      {[5, 6, 7, 8, 9, 10].map((count) => (
+                        <option key={count} value={count}>{count} questions</option>
+                      ))}
+                    </SelectBox>
                   </div>
-                </div>
 
-                <div>
-                  <label htmlFor="count" className="mb-2 block text-sm font-medium text-ink">
-                    Number of questions
-                  </label>
-                  <select
-                    id="count"
-                    name="count"
-                    value={form.count}
-                    onChange={updateForm}
-                    className="w-full rounded-xl border border-line bg-surface px-4 py-3 text-sm text-ink outline-none focus:border-ink sm:max-w-xs"
-                  >
-                    {[5, 6, 7, 8, 9, 10].map((count) => (
-                      <option key={count} value={count}>{count} questions</option>
-                    ))}
-                  </select>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={creating || !form.role.trim()}
-                  className="inline-flex min-h-12 items-center justify-center rounded-xl bg-brand px-6 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {creating ? 'Generating questions…' : 'Start interview'}
-                </button>
-              </form>
-            </section>
-          )}
+                  <Button type="submit" size="lg" disabled={creating || !form.role.trim()}>
+                    {creating ? 'Generating questions…' : 'Start interview'}
+                  </Button>
+                  {creating && <Working />}
+                </form>
+              </motion.section>
+            )}
+          </AnimatePresence>
 
           {session && (
-            <section className="rounded-2xl border border-line bg-surface p-5 sm:p-7">
+            <motion.section
+              initial={{ opacity: 0, y: 30, rotateX: 8 }}
+              animate={{ opacity: 1, y: 0, rotateX: 0 }}
+              transition={{ duration: 0.7, ease }}
+              style={{ transformOrigin: '50% 0%' }}
+              className="border border-bone/25 border-t-4 border-t-brand bg-surface p-5 sm:p-7"
+            >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
-                    Interview session
-                  </p>
-                  <h2 className="mt-1 text-xl font-semibold text-ink">{session.role}</h2>
+                  <p className={eyebrow}>Interview session</p>
+                  <h2 className="mt-1 text-2xl">{session.role}</h2>
                   <p className="mt-1 text-sm capitalize text-ink-soft">
                     {session.level} · {session.focus}
                   </p>
                 </div>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
                   onClick={() => {
                     setSession(null)
                     setAnswer('')
                     setError('')
                     setNotice('')
                   }}
-                  className="rounded-lg border border-line px-3 py-2 text-sm font-medium text-ink transition hover:bg-surface-muted"
                 >
                   New session
-                </button>
+                </Button>
               </div>
 
               <div className="mt-6">
@@ -433,112 +453,136 @@ export default function Interview() {
                   </span>
                 </div>
                 <div
-                  className="mt-2 h-2 overflow-hidden rounded-full bg-surface-muted"
+                  className="mt-3 flex gap-1.5"
                   role="progressbar"
                   aria-valuemin={0}
                   aria-valuemax={totalCount}
                   aria-valuenow={completedCount}
                   aria-label="Interview progress"
                 >
-                  <div
-                    className="h-full rounded-full bg-brand transition-all"
-                    style={{
-                      width: `${totalCount ? (completedCount / totalCount) * 100 : 0}%`,
-                    }}
-                  />
+                  {Array.from({ length: totalCount }).map((_, i) => (
+                    <span key={i} className="relative h-2.5 flex-1 overflow-hidden bg-line">
+                      <motion.span
+                        className="absolute inset-0 origin-left bg-rose"
+                        initial={{ scaleX: 0 }}
+                        animate={{ scaleX: i < completedCount ? 1 : 0 }}
+                        transition={{ duration: 0.5, delay: i * 0.05, ease }}
+                      />
+                    </span>
+                  ))}
                 </div>
               </div>
 
               {loading ? (
-                <p className="mt-8 text-sm text-ink-soft">Loading session…</p>
-              ) : isCompleted ? (
-                <div className="mt-8 rounded-2xl bg-surface-muted p-6">
-                  <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
-                    Interview completed
-                  </p>
-                  <h3 className="mt-2 text-2xl font-semibold text-ink">
-                    Well done. You finished this session.
-                  </h3>
-                  <div className="mt-5">
-                    {session.overall_score !== null && session.overall_score !== undefined ? (
-                      <Score value={session.overall_score} />
-                    ) : (
-                      <p className="text-sm text-ink-soft">
-                        Your final score is not available.
-                      </p>
-                    )}
+                <div>
+                  <p className="mt-8 text-sm text-ink-soft">Loading session…</p>
+                  <div aria-hidden="true" className="mt-4 space-y-3">
+                    <div className="h-4 w-2/3 animate-pulse bg-line" />
+                    <div className="h-4 w-full animate-pulse bg-line" />
                   </div>
                 </div>
+              ) : isCompleted ? (
+                <Tilt max={4} className="mt-8">
+                  <motion.div
+                    initial={{ opacity: 0, scale: 0.94, rotateX: 10 }}
+                    animate={{ opacity: 1, scale: 1, rotateX: 0 }}
+                    transition={{ duration: 0.8, ease }}
+                    className="bg-bone p-6 text-[#14100f] shadow-[0_30px_60px_-20px_rgba(0,0,0,0.8)] sm:p-8"
+                  >
+                    <p className="font-mono text-xs tracking-[0.09em] text-black/60 uppercase">
+                      Interview completed
+                    </p>
+                    <h3 className="mt-2 text-3xl text-black">
+                      Well done. You finished this session.
+                    </h3>
+                    <div className="mt-5 text-black [&_p]:!text-black/70 [&_p:first-child]:!text-black">
+                      {session.overall_score !== null && session.overall_score !== undefined ? (
+                        <Score value={session.overall_score} />
+                      ) : (
+                        <p className="text-sm text-black/70">
+                          Your final score is not available.
+                        </p>
+                      )}
+                    </div>
+                  </motion.div>
+                </Tilt>
               ) : nextQuestion ? (
-                <div className="mt-8">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
-                      Question {nextQuestion.index + 1} of {totalCount}
-                    </span>
-                    <div className="flex gap-2">
-                      <span className="rounded-full bg-surface-muted px-3 py-1 text-xs capitalize text-ink-soft">
-                        {nextQuestion.category}
-                      </span>
-                      <span className="rounded-full bg-surface-muted px-3 py-1 text-xs capitalize text-ink-soft">
-                        {nextQuestion.difficulty}
-                      </span>
-                    </div>
-                  </div>
+                <div className="mt-8" style={{ perspective: 1200 }}>
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={nextQuestion.index}
+                      initial={{ opacity: 0, rotateY: -70, x: 30 }}
+                      animate={{ opacity: 1, rotateY: 0, x: 0 }}
+                      exit={{ opacity: 0, rotateY: 70, x: -30, transition: { duration: 0.25 } }}
+                      transition={{ duration: 0.6, ease }}
+                      style={{ transformOrigin: '0% 50%' }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className={eyebrow}>
+                          Question {nextQuestion.index + 1} of {totalCount}
+                        </span>
+                        <div className="flex gap-2">
+                          <span className={`${chip} capitalize`}>{nextQuestion.category}</span>
+                          <span className={`${chip} capitalize`}>{nextQuestion.difficulty}</span>
+                        </div>
+                      </div>
 
-                  <h3 className="mt-4 text-xl font-semibold leading-8 text-ink">
-                    {nextQuestion.text}
-                  </h3>
+                      <h3 className="mt-4 text-2xl leading-9 sm:text-3xl sm:leading-10">
+                        <Typewriter text={nextQuestion.text} />
+                      </h3>
 
-                  <form onSubmit={submitAnswer} className="mt-6">
-                    <label htmlFor="answer" className="mb-2 block text-sm font-medium text-ink">
-                      Your answer
-                    </label>
-                    <textarea
-                      id="answer"
-                      value={answer}
-                      onChange={(event) => setAnswer(event.target.value)}
-                      maxLength={2000}
-                      rows={7}
-                      required
-                      placeholder="Write your answer here. Explain your reasoning and include examples where possible."
-                      className="w-full resize-y rounded-xl border border-line bg-surface px-4 py-3 text-sm leading-7 text-ink outline-none transition placeholder:text-ink-soft/60 focus:border-ink"
-                    />
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-                      <span className="text-xs text-ink-soft">
-                        {answer.length}/2000 characters
-                      </span>
-                      <button
-                        type="submit"
-                        disabled={submitting || !answer.trim()}
-                        className="inline-flex min-h-11 items-center justify-center rounded-xl bg-brand px-5 py-2.5 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        {submitting ? 'Evaluating answer…' : 'Submit answer'}
-                      </button>
-                    </div>
-                  </form>
+                      <form onSubmit={submitAnswer} className="mt-6">
+                        <label htmlFor="answer" className={labelClass}>
+                          Your answer
+                        </label>
+                        <div className="relative after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-rose after:transition-transform after:duration-300 focus-within:after:scale-x-100">
+                          <textarea
+                            id="answer"
+                            value={answer}
+                            onChange={(event) => setAnswer(event.target.value)}
+                            maxLength={2000}
+                            rows={7}
+                            required
+                            placeholder="Write your answer here. Explain your reasoning and include examples where possible."
+                            className="w-full resize-y rounded-none border border-line bg-paper px-4 py-3 text-base leading-7 text-ink transition-colors placeholder:text-ink-soft/60 hover:border-bone/40 focus-visible:border-rose focus-visible:outline-none"
+                          />
+                        </div>
+                        <div className="mt-2 h-0.5 w-full bg-line" aria-hidden="true">
+                          <div
+                            className={`h-full transition-all duration-300 ${answer.length > 1800 ? 'bg-amber-400' : 'bg-rose'}`}
+                            style={{ width: `${(answer.length / 2000) * 100}%` }}
+                          />
+                        </div>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                          <span className="text-xs text-ink-soft">
+                            {answer.length}/2000 characters
+                          </span>
+                          <Button type="submit" disabled={submitting || !answer.trim()}>
+                            {submitting ? 'Evaluating answer…' : 'Submit answer'}
+                          </Button>
+                        </div>
+                        {submitting && <Working />}
+                      </form>
+                    </motion.div>
+                  </AnimatePresence>
                 </div>
               ) : (
                 <p className="mt-8 text-sm text-ink-soft">
                   No unanswered questions remain. Reload this session to check its final status.
                 </p>
               )}
-            </section>
+            </motion.section>
           )}
 
           {session?.answers?.length > 0 && (
             <section className="space-y-4">
-              <h2 className="text-lg font-semibold text-ink">Your answer history</h2>
+              <h2 className="text-2xl">Your answer history</h2>
               {session.answers.map((item) => {
                 const question = session.questions.find((q) => q.index === item.index)
                 return (
-                  <article
-                    key={item.index}
-                    className="rounded-2xl border border-line bg-surface p-5"
-                  >
-                    <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
-                      Question {item.index + 1}
-                    </p>
-                    <h3 className="mt-2 font-semibold leading-7 text-ink">
+                  <Rise as="article" key={item.index} className="border border-line bg-surface p-5">
+                    <p className={eyebrow}>Question {item.index + 1}</p>
+                    <h3 className="mt-2 text-xl leading-7">
                       {question?.text || 'Interview question'}
                     </h3>
                     <p className="mt-3 whitespace-pre-wrap text-sm leading-7 text-ink-soft">
@@ -546,69 +590,77 @@ export default function Interview() {
                     </p>
                     <Evaluation evaluation={item.evaluation} />
                     {question?.hint && (
-                      <div className="mt-4 rounded-xl bg-surface-muted p-4">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
-                          What a strong answer should cover
-                        </p>
+                      <div className="mt-4 border border-line bg-surface-raised p-4">
+                        <p className={eyebrow}>What a strong answer should cover</p>
                         <p className="mt-2 text-sm leading-6 text-ink-soft">
                           {question.hint}
                         </p>
                       </div>
                     )}
-                  </article>
+                  </Rise>
                 )
               })}
             </section>
           )}
-        </main>
+        </div>
 
-        <aside className="space-y-4">
-          <section className="rounded-2xl border border-line bg-surface p-5">
-            <h2 className="font-semibold text-ink">Your sessions</h2>
+        <aside className="space-y-4 lg:sticky lg:top-6 lg:self-start">
+          <section className="border border-line bg-surface p-5">
+            <h2 className="text-xl">Your sessions</h2>
             <p className="mt-1 text-sm text-ink-soft">
               Open saved sessions to review questions, answers, and results.
             </p>
 
             {sessionsLoading ? (
-              <p className="mt-5 text-sm text-ink-soft">Loading sessions…</p>
+              <div>
+                <p className="mt-5 text-sm text-ink-soft">Loading sessions…</p>
+                <div aria-hidden="true" className="mt-3 space-y-3">
+                  <div className="h-14 animate-pulse bg-line" />
+                  <div className="h-14 animate-pulse bg-line" />
+                </div>
+              </div>
             ) : sessionsError ? (
               <div className="mt-5">
                 <p role="alert" className="text-sm text-red-300">
                   {sessionsError}
                 </p>
-                <button
-                  type="button"
-                  onClick={refreshSessions}
-                  className="mt-3 rounded-lg border border-line px-3 py-2 text-sm font-medium text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose"
-                >
+                <Button variant="secondary" className="mt-3" onClick={refreshSessions}>
                   Try again
-                </button>
+                </Button>
               </div>
             ) : sessions.length > 0 ? (
               <div className="mt-5 space-y-3">
-                {sessions.map((item) => (
+                {sessions.map((item, i) => (
                   <HistoryItem
                     key={item.id}
                     session={item}
+                    index={i}
                     active={session?.id === item.id}
                     onOpen={openSession}
                   />
                 ))}
               </div>
             ) : (
-              <p className="mt-5 rounded-xl bg-surface-muted p-4 text-sm text-ink-soft">
+              <p className="mt-5 border border-dashed border-line p-4 text-sm text-ink-soft">
                 No interview sessions have been saved yet. Create your first practice session to get started.
               </p>
             )}
           </section>
 
-          <section className="rounded-2xl border border-line bg-surface p-5">
-            <h2 className="font-semibold text-ink">Practice tips</h2>
+          <section className="border border-line bg-surface p-5">
+            <h2 className="text-xl">Practice tips</h2>
             <ul className="mt-3 space-y-3 text-sm leading-6 text-ink-soft">
-              <li>Answer in your own words instead of memorising responses.</li>
-              <li>Use examples from your coursework and projects.</li>
-              <li>Explain your reasoning clearly and honestly.</li>
-              <li>Review previously saved feedback before moving to your next session.</li>
+              {[
+                'Answer in your own words instead of memorising responses.',
+                'Use examples from your coursework and projects.',
+                'Explain your reasoning clearly and honestly.',
+                'Review previously saved feedback before moving to your next session.',
+              ].map((tip, i) => (
+                <Rise as="li" key={tip} delay={i * 0.08} y={12} className="flex gap-3">
+                  <span aria-hidden="true" className="mt-2 size-1.5 shrink-0 bg-rose" />
+                  <span>{tip}</span>
+                </Rise>
+              ))}
             </ul>
           </section>
         </aside>
