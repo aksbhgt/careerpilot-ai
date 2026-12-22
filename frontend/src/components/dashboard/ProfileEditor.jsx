@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import Alert from '../Alert'
 import Button from '../Button'
+import Working from '../fx/Working'
 import SessionExpiredNotice from './SessionExpiredNotice'
 import { api, errorMessage } from '../../lib/api'
 import { isSessionError } from '../../lib/apiErrors'
@@ -11,6 +12,12 @@ import {
   profileUpdatePayload,
   validateProfile,
 } from '../../lib/profile'
+
+const labelClass = 'block font-mono text-xs tracking-[0.09em] text-ink-soft uppercase'
+const wrapClass =
+  'relative mt-2 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-rose after:transition-transform after:duration-300 focus-within:after:scale-x-100'
+const inputClass =
+  'h-12 w-full rounded-none border border-line bg-paper px-3.5 text-base text-ink transition-colors hover:border-bone/40 focus-visible:border-rose focus-visible:outline-none aria-[invalid=true]:border-red-400 disabled:opacity-60'
 
 export default function ProfileEditor() {
   const { profileState, updateProfile } = useOutletContext()
@@ -59,13 +66,19 @@ export default function ProfileEditor() {
     }
   }
 
+  const fields = [
+    ['profile-full-name', 'full_name', 'Full name', 'name', 'profile-name-error'],
+    ['profile-interested-job-role', 'interested_job_role', 'Interested job role', 'off', 'profile-role-error'],
+    ['profile-course', 'course', 'Course', 'off', 'profile-course-error'],
+  ]
+
   return (
     <section
       aria-labelledby="profile-heading"
       aria-busy={status === 'loading' || saving}
-      className="rounded-2xl border border-line bg-surface p-6 sm:p-8"
+      className="border border-line border-t-2 border-t-maroon bg-surface p-6 sm:p-8"
     >
-      <h2 id="profile-heading" className="text-xl">
+      <h2 id="profile-heading" className="text-2xl">
         Profile
       </h2>
       <p className="mt-2 text-sm text-ink-soft">
@@ -73,9 +86,15 @@ export default function ProfileEditor() {
       </p>
 
       {status === 'loading' && (
-        <p role="status" className="mt-5 text-ink-soft">
-          Loading your profile…
-        </p>
+        <div>
+          <p role="status" className="mt-5 text-ink-soft">
+            Loading your profile…
+          </p>
+          <div aria-hidden="true" className="mt-4 space-y-3">
+            <div className="h-12 animate-pulse bg-line" />
+            <div className="h-12 animate-pulse bg-line" />
+          </div>
+        </div>
       )}
 
       {status === 'error' && (
@@ -94,78 +113,34 @@ export default function ProfileEditor() {
       )}
 
       {status === 'ready' && (
-        <form onSubmit={saveProfile} className="mt-5 space-y-5">
-          <div>
-            <label htmlFor="profile-full-name" className="block text-sm font-medium">
-              Full name
-            </label>
-            <input
-              id="profile-full-name"
-              name="full_name"
-              type="text"
-              autoComplete="name"
-              maxLength={PROFILE_FIELD_MAX_LENGTH}
-              value={draft.full_name}
-              disabled={saving || isSessionError(error)}
-              onChange={updateField}
-              aria-invalid={showValidation && Boolean(errors.full_name)}
-              aria-describedby={showValidation && errors.full_name ? 'profile-name-error' : undefined}
-              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-rose disabled:opacity-60"
-            />
-            {showValidation && errors.full_name && (
-              <p id="profile-name-error" className="mt-1.5 text-sm text-red-300">
-                {errors.full_name}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="profile-interested-job-role" className="block text-sm font-medium">
-              Interested job role
-            </label>
-            <input
-              id="profile-interested-job-role"
-              name="interested_job_role"
-              type="text"
-              autoComplete="off"
-              maxLength={PROFILE_FIELD_MAX_LENGTH}
-              value={draft.interested_job_role}
-              disabled={saving || isSessionError(error)}
-              onChange={updateField}
-              aria-invalid={showValidation && Boolean(errors.interested_job_role)}
-              aria-describedby={showValidation && errors.interested_job_role ? 'profile-role-error' : undefined}
-              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-rose disabled:opacity-60"
-            />
-            {showValidation && errors.interested_job_role && (
-              <p id="profile-role-error" className="mt-1.5 text-sm text-red-300">
-                {errors.interested_job_role}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="profile-course" className="block text-sm font-medium">
-              Course
-            </label>
-            <input
-              id="profile-course"
-              name="course"
-              type="text"
-              autoComplete="off"
-              maxLength={PROFILE_FIELD_MAX_LENGTH}
-              value={draft.course}
-              disabled={saving || isSessionError(error)}
-              onChange={updateField}
-              aria-invalid={showValidation && Boolean(errors.course)}
-              aria-describedby={showValidation && errors.course ? 'profile-course-error' : undefined}
-              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-surface px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-rose disabled:opacity-60"
-            />
-            {showValidation && errors.course && (
-              <p id="profile-course-error" className="mt-1.5 text-sm text-red-300">
-                {errors.course}
-              </p>
-            )}
-          </div>
+        <form onSubmit={saveProfile} className="auth-stagger mt-5 space-y-5">
+          {fields.map(([id, name, label, autoComplete, errorId]) => (
+            <div key={id}>
+              <label htmlFor={id} className={labelClass}>
+                {label}
+              </label>
+              <div className={wrapClass}>
+                <input
+                  id={id}
+                  name={name}
+                  type="text"
+                  autoComplete={autoComplete}
+                  maxLength={PROFILE_FIELD_MAX_LENGTH}
+                  value={draft[name]}
+                  disabled={saving || isSessionError(error)}
+                  onChange={updateField}
+                  aria-invalid={showValidation && Boolean(errors[name])}
+                  aria-describedby={showValidation && errors[name] ? errorId : undefined}
+                  className={inputClass}
+                />
+              </div>
+              {showValidation && errors[name] && (
+                <p id={errorId} className="mt-1.5 text-sm text-red-300">
+                  {errors[name]}
+                </p>
+              )}
+            </div>
+          ))}
 
           <div className="flex flex-wrap items-center gap-4">
             <Button
@@ -180,6 +155,7 @@ export default function ProfileEditor() {
               </span>
             )}
           </div>
+          {saving && <Working />}
 
           <div aria-live="polite">
             {success && <Alert tone="success">{success}</Alert>}

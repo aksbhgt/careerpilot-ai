@@ -1,4 +1,5 @@
 import { useNavigate } from 'react-router-dom'
+import { motion } from 'motion/react'
 import { useAuth } from '../../hooks/useAuth'
 import { errorMessage } from '../../lib/api'
 import Alert from '../Alert'
@@ -7,7 +8,7 @@ import Button from '../Button'
 function Row({ label, children }) {
   return (
     <div className="grid gap-1 border-t border-line py-4 first:border-t-0 first:pt-0 sm:grid-cols-[9rem_1fr] sm:gap-4">
-      <dt className="text-sm font-medium text-ink-soft">{label}</dt>
+      <dt className="font-mono text-xs tracking-[0.09em] text-ink-soft uppercase sm:pt-1">{label}</dt>
       <dd className="min-w-0">{children}</dd>
     </div>
   )
@@ -32,9 +33,9 @@ export default function AccountPanel({ state, onRetry, showAccountId = true }) {
     <section
       aria-labelledby="account-heading"
       aria-busy={status === 'loading'}
-      className="rounded-2xl border border-line bg-surface p-6 sm:p-8"
+      className="border border-line border-t-2 border-t-maroon bg-surface p-6 sm:p-8"
     >
-      <h2 id="account-heading" className="text-xl">
+      <h2 id="account-heading" className="text-2xl">
         Your account
       </h2>
 
@@ -42,8 +43,8 @@ export default function AccountPanel({ state, onRetry, showAccountId = true }) {
         <div role="status" className="mt-5">
           <p className="text-ink-soft">Loading your account…</p>
           <div aria-hidden="true" className="mt-4 space-y-3">
-            <div className="h-4 w-2/3 rounded bg-line" />
-            <div className="h-4 w-full rounded bg-line" />
+            <div className="h-4 w-2/3 animate-pulse bg-line" />
+            <div className="h-4 w-full animate-pulse bg-line" />
           </div>
           {slow && (
             <p className="mt-4 text-sm text-ink-soft">
@@ -61,7 +62,10 @@ export default function AccountPanel({ state, onRetry, showAccountId = true }) {
               <div className="flex flex-wrap items-center gap-2">
                 <span className="break-all">{me.email}</span>
                 {showVerificationStatus && (
-                  <span
+                  <motion.span
+                    initial={{ opacity: 0, scale: 0.6 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ type: 'spring', stiffness: 380, damping: 18, delay: 0.4 }}
                     className={`inline-flex items-center border px-2 py-0.5 font-mono text-[11px] font-medium tracking-[0.08em] uppercase ${
                       isEmailVerified
                         ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-200'
@@ -69,7 +73,7 @@ export default function AccountPanel({ state, onRetry, showAccountId = true }) {
                     }`}
                   >
                     {isEmailVerified ? 'Verified' : 'Unverified'}
-                  </span>
+                  </motion.span>
                 )}
               </div>
             </Row>

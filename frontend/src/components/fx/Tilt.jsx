@@ -20,7 +20,7 @@ export default function Tilt({ children, className = '', max = 7 }) {
 
   return (
     <div style={{ perspective: 900 }} className={className} onPointerMove={onMove} onPointerLeave={onLeave}>
-      <motion.div style={{ rotateX, rotateY, transformStyle: 'preserve-3d' }}>{children}</motion.div>
+      <motion.div className="h-full" style={{ rotateX, rotateY, transformStyle: 'preserve-3d' }}>{children}</motion.div>
     </div>
   )
 }
