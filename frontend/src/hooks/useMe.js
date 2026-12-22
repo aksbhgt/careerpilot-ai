@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../lib/api'
 
 // Loads the logged-in user from the backend (GET /api/me). The backend verifies the Supabase
@@ -7,6 +7,14 @@ export function useMe() {
   const [state, setState] = useState({ status: 'loading', me: null, error: null })
   const [attempt, setAttempt] = useState(0)
   const [slow, setSlow] = useState(false)
+  const activeRef = useRef(true)
+
+  useEffect(() => {
+    activeRef.current = true
+    return () => {
+      activeRef.current = false
+    }
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -26,11 +34,23 @@ export function useMe() {
     return () => clearTimeout(timer)
   }, [state.status, attempt])
 
-  const retry = () => {
+  const retry = useCallback(() => {
     setSlow(false)
     setState({ status: 'loading', me: null, error: null })
     setAttempt((n) => n + 1)
-  }
+  }, [])
 
-  return { ...state, slow: slow && state.status === 'loading', retry }
+  // Refreshes GET /api/me in place without clearing the displayed email while the request runs.
+  const refresh = useCallback(async () => {
+    try {
+      const me = await api.get('/api/me')
+      if (activeRef.current) setState({ status: 'ready', me, error: null })
+      return { ok: true, me, error: null }
+    } catch (error) {
+      if (activeRef.current) setState({ status: 'error', me: null, error })
+      return { ok: false, me: null, error }
+    }
+  }, [])
+
+  return { ...state, slow: slow && state.status === 'loading', retry, refresh }
 }

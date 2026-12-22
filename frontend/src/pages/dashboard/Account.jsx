@@ -4,6 +4,7 @@ import Alert from '../../components/Alert'
 import Button from '../../components/Button'
 import AccountPanel from '../../components/dashboard/AccountPanel'
 import ConfirmDialog from '../../components/dashboard/ConfirmDialog'
+import EmailChangeSection from '../../components/dashboard/EmailChangeSection'
 import ProfileEditor from '../../components/dashboard/ProfileEditor'
 import SessionExpiredNotice from '../../components/dashboard/SessionExpiredNotice'
 import Field from '../../components/Field'
@@ -14,7 +15,7 @@ import { isConnectionError, isSessionError } from '../../lib/apiErrors'
 const CONFIRM_WORD = 'DELETE'
 
 export default function Account() {
-  const meState = useOutletContext()
+  const { meState } = useOutletContext()
   const { signOut } = useAuth()
   const navigate = useNavigate()
   const inFlight = useRef(false)
@@ -78,9 +79,10 @@ export default function Account() {
 
       <div className="mt-8 space-y-6">
         <AccountPanel state={meState} onRetry={meState.retry} />
+        <EmailChangeSection meState={meState} />
         <ProfileEditor />
 
-        <section aria-labelledby="data-heading" className="rounded-2xl border border-line bg-white p-6 sm:p-8">
+        <section aria-labelledby="data-heading" className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
           <h2 id="data-heading" className="text-xl">
             What we store
           </h2>
@@ -90,8 +92,8 @@ export default function Account() {
           </p>
         </section>
 
-        <section aria-labelledby="danger-heading" className="rounded-2xl border border-red-200 bg-red-50/40 p-6 sm:p-8">
-          <h2 id="danger-heading" className="text-xl text-red-800">
+        <section aria-labelledby="danger-heading" className="rounded-2xl border border-red-400/30 bg-red-500/10 p-6 sm:p-8">
+          <h2 id="danger-heading" className="text-xl text-red-300">
             Danger zone
           </h2>
           <p className="mt-3 max-w-prose text-ink-soft">

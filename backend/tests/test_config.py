@@ -140,3 +140,13 @@ def test_frontend_origins_reject_empty_or_malformed_entries(origins):
 def test_frontend_origins_reject_wildcards(field, origin):
     with pytest.raises(ValidationError):
         make_settings(**{field: origin})
+
+def test_resend_api_key_is_optional():
+    settings = make_settings()
+    assert settings.resend_api_key is None
+
+
+def test_resend_api_key_is_loaded_as_secret():
+    settings = make_settings(resend_api_key="test-resend-key")
+    assert settings.resend_api_key.get_secret_value() == "test-resend-key"
+    assert "test-resend-key" not in str(settings.resend_api_key)

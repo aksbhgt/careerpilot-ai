@@ -36,10 +36,13 @@ class AnswerEvaluation(BaseModel):
     score: int = Field(ge=0, le=10)
     strengths: list[Point] = Field(max_length=4)
     gaps: list[Point] = Field(max_length=4)
+    missing_concepts: list[Point] = Field(default_factory=list, max_length=5)
     improved_answer: Annotated[
         str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1500)
     ]
     honesty_note: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] = ""
+    # Optional per-dimension scores (0-10). New evaluations may include them; old records won't.
+    dimension_scores: dict[str, int] = Field(default_factory=dict)
 
     @field_validator("score", mode="before")
     @classmethod
@@ -48,6 +51,25 @@ class AnswerEvaluation(BaseModel):
         if isinstance(value, float):
             return round(value)
         return value
+
+    @field_validator("dimension_scores", mode="before")
+    @classmethod
+    def _normalize_dimensions(cls, value):
+        if not isinstance(value, dict):
+            return {}
+        allowed = {
+            "technical_correctness", "relevance", "clarity_structure",
+            "depth_understanding", "communication",
+        }
+        out = {}
+        for k, v in value.items():
+            if k not in allowed:
+                continue
+            if isinstance(v, float):
+                v = round(v)
+            if isinstance(v, int) and 0 <= v <= 10:
+                out[k] = v
+        return out
 
 
 QUESTIONS_SCHEMA = {
@@ -78,10 +100,24 @@ EVALUATION_SCHEMA = {
         "score": {"type": "integer", "minimum": 0, "maximum": 10},
         "strengths": {"type": "array", "maxItems": 4, "items": {"type": "string"}},
         "gaps": {"type": "array", "maxItems": 4, "items": {"type": "string"}},
+        "missing_concepts": {"type": "array", "maxItems": 5, "items": {"type": "string"}},
         "improved_answer": {"type": "string"},
         "honesty_note": {"type": "string"},
+        "dimension_scores": {
+            "type": "object",
+            "properties": {
+                "technical_correctness": {"type": "integer", "minimum": 0, "maximum": 10},
+                "relevance": {"type": "integer", "minimum": 0, "maximum": 10},
+                "clarity_structure": {"type": "integer", "minimum": 0, "maximum": 10},
+                "depth_understanding": {"type": "integer", "minimum": 0, "maximum": 10},
+                "communication": {"type": "integer", "minimum": 0, "maximum": 10},
+            },
+        },
     },
-    "required": ["score", "strengths", "gaps", "improved_answer", "honesty_note"],
+    "required": [
+        "score", "strengths", "gaps",
+        "improved_answer", "honesty_note",
+    ],
 }
 
 

@@ -1,10 +1,12 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
+import Curtain from '../components/fx/Curtain'
 import Faq from '../components/landing/Faq'
 import Features from '../components/landing/Features'
 import FinalCta from '../components/landing/FinalCta'
 import Hero from '../components/landing/Hero'
 import HowItWorks from '../components/landing/HowItWorks'
+import Marquee from '../components/landing/Marquee'
 import Privacy from '../components/landing/Privacy'
 
 export default function Landing() {
@@ -17,9 +19,11 @@ export default function Landing() {
 
   return (
     <>
+      <Curtain />
       <Hero />
       <HowItWorks />
       <Features />
+      <Marquee />
       <Privacy />
       <Faq />
       <FinalCta />

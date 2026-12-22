@@ -30,13 +30,39 @@ def account_setup():
 def make_profile_db(profile):
     query = Mock()
     query.select.return_value = query
-    query.update.return_value = query
     query.eq.return_value = query
     query.execute.return_value = SimpleNamespace(data=[profile])
 
+    def update_profile(values):
+        profile.update(values)
+        return query
+
+    query.update.side_effect = update_profile
+    auth_user = SimpleNamespace(
+        id=TEST_USER_ID,
+        user_metadata={
+            "full_name": profile.get("full_name"),
+            "avatar_url": "https://example.test/avatar.png",
+            "preferred_theme": "dark",
+        },
+    )
+    get_user_by_id = Mock(return_value=SimpleNamespace(user=auth_user))
+
+    def update_user_by_id(user_id, attributes):
+        assert user_id == TEST_USER_ID
+        auth_user.user_metadata.update(attributes["user_metadata"])
+        return SimpleNamespace(user=auth_user)
+
+    update_auth_user = Mock(side_effect=update_user_by_id)
     db = SimpleNamespace(
         table=Mock(return_value=query),
-        auth=SimpleNamespace(admin=SimpleNamespace(delete_user=Mock())),
+        auth=SimpleNamespace(
+            admin=SimpleNamespace(
+                delete_user=Mock(),
+                get_user_by_id=get_user_by_id,
+                update_user_by_id=update_auth_user,
+            )
+        ),
     )
     return db, query
 
@@ -84,6 +110,7 @@ def test_profile_read_returns_only_authenticated_users_profile(make_token):
         "id": TEST_USER_ID,
         "full_name": "Asha",
         "course": "BCA",
+        "interested_job_role": "Software Engineer",
         "plan": "premium",
     }
     db, query = make_profile_db(profile)
@@ -98,13 +125,21 @@ def test_profile_read_returns_only_authenticated_users_profile(make_token):
         app.dependency_overrides.pop(get_db, None)
 
     assert response.status_code == 200
-    assert response.json() == {"full_name": "Asha", "course": "BCA"}
-    query.select.assert_called_once_with("full_name,course")
+    assert response.json() == {
+        "full_name": "Asha",
+        "course": "BCA",
+        "interested_job_role": "Software Engineer",
+    }
+    query.select.assert_called_once_with("full_name,course,interested_job_role")
     query.eq.assert_called_once_with("id", TEST_USER_ID)
 
 
 def test_profile_update_changes_only_allowed_fields(make_token):
-    profile = {"full_name": "Updated Name", "course": "BCA"}
+    profile = {
+        "full_name": "Asha",
+        "course": "BCA",
+        "interested_job_role": "Software Engineer",
+    }
     db, query = make_profile_db(profile)
     app.dependency_overrides[get_db] = lambda: db
 
@@ -118,16 +153,112 @@ def test_profile_update_changes_only_allowed_fields(make_token):
         app.dependency_overrides.pop(get_db, None)
 
     assert response.status_code == 200
-    assert response.json() == profile
+    assert response.json() == {
+        "full_name": "Updated Name",
+        "course": "BCA",
+        "interested_job_role": "Software Engineer",
+    }
     query.update.assert_called_once_with({"full_name": "Updated Name"})
     assert query.eq.call_args_list == [
         call("id", TEST_USER_ID),
         call("id", TEST_USER_ID),
+        call("id", TEST_USER_ID),
+    ]
+    db.auth.admin.get_user_by_id.assert_called_once_with(TEST_USER_ID)
+    db.auth.admin.update_user_by_id.assert_called_once_with(
+        TEST_USER_ID,
+        {"user_metadata": {"full_name": "Updated Name"}},
+    )
+    assert db.auth.admin.update_user_by_id.call_args.args[1]["user_metadata"] == {
+        "full_name": "Updated Name"
+    }
+    auth_user = db.auth.admin.get_user_by_id.return_value.user
+    assert auth_user.user_metadata == {
+        "full_name": "Updated Name",
+        "avatar_url": "https://example.test/avatar.png",
+        "preferred_theme": "dark",
+    }
+
+
+def test_profile_name_sync_failure_rolls_back_both_records(make_token):
+    profile = {
+        "full_name": "Asha",
+        "course": "BCA",
+        "interested_job_role": "Software Engineer",
+    }
+    db, query = make_profile_db(profile)
+    auth_user = db.auth.admin.get_user_by_id.return_value.user
+    update_auth_user = db.auth.admin.update_user_by_id
+    update_calls = 0
+
+    def fail_after_auth_write(user_id, attributes):
+        nonlocal update_calls
+        update_calls += 1
+        auth_user.user_metadata.update(attributes["user_metadata"])
+        if update_calls == 1:
+            raise RuntimeError("response lost after Auth update")
+        return SimpleNamespace(user=auth_user)
+
+    update_auth_user.side_effect = fail_after_auth_write
+    app.dependency_overrides[get_db] = lambda: db
+
+    try:
+        response = TestClient(app).patch(
+            "/api/profile",
+            json={"full_name": "Updated Name"},
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["message"] == (
+        "Profile synchronization failed. Your previous values were restored. Please try again."
+    )
+    assert profile["full_name"] == "Asha"
+    assert auth_user.user_metadata == {
+        "full_name": "Asha",
+        "avatar_url": "https://example.test/avatar.png",
+        "preferred_theme": "dark",
+    }
+    assert query.update.call_args_list == [
+        call({"full_name": "Updated Name"}),
+        call({"full_name": "Asha"}),
     ]
 
 
+def test_profile_name_sync_failure_is_explicit_when_rollback_fails(make_token):
+    profile = {
+        "full_name": "Asha",
+        "course": "BCA",
+        "interested_job_role": "Software Engineer",
+    }
+    db, _ = make_profile_db(profile)
+    db.auth.admin.update_user_by_id.side_effect = RuntimeError("private Auth failure")
+    app.dependency_overrides[get_db] = lambda: db
+
+    try:
+        response = TestClient(app).patch(
+            "/api/profile",
+            json={"full_name": "Updated Name"},
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["message"] == (
+        "Profile synchronization could not be confirmed. Please try again."
+    )
+    assert "private Auth failure" not in response.text
+
+
 def test_profile_update_can_clear_a_field(make_token):
-    profile = {"full_name": "Asha", "course": None}
+    profile = {
+        "full_name": "Asha",
+        "course": None,
+        "interested_job_role": None,
+    }
     db, query = make_profile_db(profile)
     app.dependency_overrides[get_db] = lambda: db
 
@@ -142,11 +273,60 @@ def test_profile_update_can_clear_a_field(make_token):
 
     assert response.status_code == 200
     query.update.assert_called_once_with({"course": None})
+    db.auth.admin.update_user_by_id.assert_not_called()
 
 
-@pytest.mark.parametrize("protected_field", ["id", "plan", "created_at"])
+def test_profile_update_saves_interested_job_role(make_token):
+    profile = {
+        "full_name": "Asha",
+        "course": "BCA",
+        "interested_job_role": "Data Analyst",
+    }
+    db, query = make_profile_db(profile)
+    app.dependency_overrides[get_db] = lambda: db
+
+    try:
+        response = TestClient(app).patch(
+            "/api/profile",
+            json={"interested_job_role": " Data Analyst "},
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 200
+    assert response.json() == profile
+    query.update.assert_called_once_with({"interested_job_role": "Data Analyst"})
+    db.auth.admin.update_user_by_id.assert_not_called()
+
+
+def test_profile_update_can_clear_interested_job_role(make_token):
+    db, query = make_profile_db(
+        {"full_name": "Asha", "course": "BCA", "interested_job_role": None}
+    )
+    app.dependency_overrides[get_db] = lambda: db
+
+    try:
+        response = TestClient(app).patch(
+            "/api/profile",
+            json={"interested_job_role": "   "},
+            headers={"Authorization": f"Bearer {make_token()}"},
+        )
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 200
+    query.update.assert_called_once_with({"interested_job_role": None})
+
+
+@pytest.mark.parametrize(
+    "protected_field",
+    ["id", "user_id", "user_metadata", "plan", "created_at"],
+)
 def test_profile_update_rejects_protected_fields(protected_field, make_token):
-    db, _ = make_profile_db({"full_name": "Asha", "course": "BCA"})
+    db, _ = make_profile_db(
+        {"full_name": "Asha", "course": "BCA", "interested_job_role": None}
+    )
     app.dependency_overrides[get_db] = lambda: db
 
     try:
@@ -205,14 +385,18 @@ def test_profile_database_errors_are_generic(method, body, make_token):
     assert "sensitive database details" not in response.text
 
 
-def test_profile_update_rejects_overlong_values(make_token):
+@pytest.mark.parametrize(
+    "field",
+    ["full_name", "interested_job_role"],
+)
+def test_profile_update_rejects_overlong_values(field, make_token):
     db, _ = make_profile_db({"full_name": "Asha", "course": "BCA"})
     app.dependency_overrides[get_db] = lambda: db
 
     try:
         response = TestClient(app).patch(
             "/api/profile",
-            json={"full_name": "A" * 101},
+            json={field: "A" * 101},
             headers={"Authorization": f"Bearer {make_token()}"},
         )
     finally:
@@ -258,11 +442,9 @@ def test_profile_update_returns_not_found_when_profile_is_missing(make_token):
 
     assert response.status_code == 404
     assert response.json()["error"]["message"] == "Profile not found."
-    query.update.assert_called_once_with({"full_name": "Updated"})
-    assert query.eq.call_args_list == [
-        call("id", TEST_USER_ID),
-        call("id", TEST_USER_ID),
-    ]
+    query.update.assert_not_called()
+    db.auth.admin.update_user_by_id.assert_not_called()
+    assert query.eq.call_args_list == [call("id", TEST_USER_ID)]
 
 
 def test_profile_endpoints_require_authentication():
@@ -273,7 +455,6 @@ def test_profile_endpoints_require_authentication():
         "/api/profile",
         json={"full_name": "Asha"},
     ).status_code == 401
-
 def _welcome_email_setup(monkeypatch, *, outcome="claimed", verified=True, resend_fails=False):
     from app.routers import account as account_router
 

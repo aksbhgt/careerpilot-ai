@@ -89,6 +89,7 @@ class FakeDB:
             row = {
                 "id": run_id,
                 "user_id": user_id,
+                "original_filename": args["p_original_filename"],
                 "file_type": args["p_file_type"],
                 "page_count": args["p_page_count"],
                 "resume_text": args["p_resume_text"],
@@ -152,6 +153,7 @@ def test_pdf_upload_is_stored_and_response_is_minimal(make_client):
     assert response.json() == {"id": "run-1", "file_type": "pdf", "page_count": 1, "status": "extracted"}
     row = db.rows[0]
     assert row["user_id"] == "user-a" and row["status"] == "extracted" and row["file_type"] == "pdf"
+    assert row["original_filename"] == "resume.pdf"
     assert "Asha Rao" in row["resume_text"]
 
 
@@ -168,13 +170,15 @@ def test_response_never_contains_text_or_owner(make_client):
     assert MARKER not in body and "resume_text" not in body and "user" not in body
 
 
-def test_file_name_and_declared_type_are_ignored(make_client):
+def test_original_filename_is_stored_even_when_content_type_disagrees(make_client):
     client, db = make_client()
-    # A DOCX sent as "resume.pdf" with a PDF content type is still treated as a DOCX.
-    assert post(client, GOOD_DOCX, name="resume.pdf", ctype="application/pdf").json()["file_type"] == "docx"
-    # A PDF sent as "resume.docx" is still a PDF.
-    assert post(client, GOOD_PDF, name="resume.docx", ctype="text/plain").json()["file_type"] == "pdf"
+    # File content determines file_type, while the submitted filename remains metadata.
+    docx = "Software_Developer_CV.docx"
+    pdf = "Sample_Candidate_Resume.pdf"
+    assert post(client, GOOD_DOCX, name=docx, ctype="application/pdf").json()["file_type"] == "docx"
+    assert post(client, GOOD_PDF, name=pdf, ctype="text/plain").json()["file_type"] == "pdf"
     assert [r["file_type"] for r in db.rows] == ["docx", "pdf"]
+    assert [r["original_filename"] for r in db.rows] == [docx, pdf]
 
 
 def test_file_exactly_at_the_limit_is_accepted(make_client):

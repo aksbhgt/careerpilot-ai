@@ -1,4 +1,10 @@
-import Section, { SectionHeading } from '../Section'
+import { useRef } from 'react'
+import { motion, useInView } from 'motion/react'
+import Container from '../Container'
+import Reveal from '../fx/Reveal'
+import SplitWords from '../fx/SplitWords'
+
+const ease = [0.2, 0.8, 0.2, 1]
 
 const promises = [
   {
@@ -19,44 +25,69 @@ const promises = [
   },
 ]
 
-function CheckIcon() {
+// One promise: its rule line draws across, the check draws itself, then the text lifts in.
+function Pledge({ promise, index }) {
+  const ref = useRef(null)
+  const inView = useInView(ref, { once: true, margin: '0px 0px -8% 0px' })
+  const delay = index * 0.1
+
   return (
-    <svg
-      viewBox="0 0 24 24"
-      className="mt-1 size-5 shrink-0 text-indigo-300"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M5 12.5l4.5 4.5L19 7.5" />
-    </svg>
+    <li ref={ref} className="relative flex gap-5 py-7">
+      <motion.span
+        aria-hidden="true"
+        className="absolute inset-x-0 bottom-0 h-px origin-left bg-bone/30"
+        initial={{ scaleX: 0 }}
+        animate={{ scaleX: inView ? 1 : 0 }}
+        transition={{ duration: 1.1, delay: delay + 0.2, ease }}
+      />
+      <svg
+        viewBox="0 0 24 24"
+        className="mt-0.5 size-6 shrink-0 text-bone"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="square"
+        aria-hidden="true"
+      >
+        <motion.path
+          d="M4 12.5l5 5L20 6.5"
+          initial={{ pathLength: 0 }}
+          animate={{ pathLength: inView ? 1 : 0 }}
+          transition={{ duration: 0.6, delay: delay + 0.35, ease }}
+        />
+      </svg>
+      <motion.div
+        initial={{ opacity: 0, y: 22 }}
+        animate={inView ? { opacity: 1, y: 0 } : { opacity: 0, y: 22 }}
+        transition={{ duration: 0.7, delay, ease }}
+      >
+        <h3 className="text-xl">{promise.title}</h3>
+        <p className="mt-1.5 text-bone/80">{promise.text}</p>
+      </motion.div>
+    </li>
   )
 }
 
 export default function Privacy() {
   return (
-    <Section id="privacy">
-      <div className="rounded-3xl bg-ink px-6 py-12 text-white sm:px-12 sm:py-16 lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-16">
-        <SectionHeading
-          title="Your resume stays yours"
-          intro="A resume is personal. Here is exactly what we do with it."
-          introClassName="text-white/75"
-        />
-        <ul className="mt-10 space-y-7 lg:mt-0">
-          {promises.map((promise) => (
-            <li key={promise.title} className="flex gap-4">
-              <CheckIcon />
-              <div>
-                <h3 className="text-lg">{promise.title}</h3>
-                <p className="mt-1 text-white/75">{promise.text}</p>
-              </div>
-            </li>
+    <section id="privacy" className="bg-maroon">
+      <Container className="grid gap-12 py-16 sm:py-24 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-16 lg:py-28">
+        <div className="lg:sticky lg:top-28 lg:self-start">
+          <SplitWords
+            as="h2"
+            text="Your resume stays yours"
+            className="text-4xl leading-[1.02] sm:text-5xl lg:text-6xl"
+          />
+          <Reveal as="p" delay={0.25} className="mt-5 max-w-md text-lg text-bone/80">
+            A resume is personal. Here is exactly what we do with it.
+          </Reveal>
+        </div>
+        <ul className="border-t border-bone/30">
+          {promises.map((promise, i) => (
+            <Pledge key={promise.title} promise={promise} index={i} />
           ))}
         </ul>
-      </div>
-    </Section>
+      </Container>
+    </section>
   )
 }

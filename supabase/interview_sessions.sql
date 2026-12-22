@@ -22,6 +22,9 @@ alter table public.interview_sessions
   add column if not exists updated_at     timestamptz not null default now(),
   add column if not exists completed_at   timestamptz;
 
+create index if not exists interview_sessions_resume_id_idx
+  on public.interview_sessions (resume_id);
+
 do $$
 declare
   t constant regclass := 'public.interview_sessions'::regclass;

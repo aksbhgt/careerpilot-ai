@@ -4,7 +4,7 @@ TABLE = "resume_runs"
 PROFILE_TABLE = "profiles"
 STATUS_EXTRACTED = "extracted"
 
-SUMMARY_COLUMNS = "id,file_type,page_count,status,created_at"
+SUMMARY_COLUMNS = "id,original_filename,file_type,page_count,status,created_at"
 DETAIL_COLUMNS = SUMMARY_COLUMNS + ",resume_text"
 ANALYSIS_COLUMNS = SUMMARY_COLUMNS + ",target_role,ats_score,analysis"
 REPORT_COLUMNS = ANALYSIS_COLUMNS + ",improved"
@@ -49,7 +49,7 @@ def count_resume_runs(db, user_id: str) -> int:
         raise ResumeStoreError from None
 
 
-def create_resume_run(db, user_id: str, resume) -> str:
+def create_resume_run(db, user_id: str, resume, original_filename: str | None = None) -> str:
     """Atomically enforce the plan limit and insert the resume."""
     try:
         result = db.rpc(
@@ -59,6 +59,7 @@ def create_resume_run(db, user_id: str, resume) -> str:
                 "p_file_type": resume.file_type,
                 "p_page_count": resume.pages,
                 "p_resume_text": resume.text,
+                "p_original_filename": original_filename,
             },
         ).execute()
 

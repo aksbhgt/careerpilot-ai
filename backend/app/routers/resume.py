@@ -64,6 +64,7 @@ class UploadResponse(BaseModel):
 
 class ResumeSummary(BaseModel):
     id: str
+    original_filename: str | None = None
     file_type: Literal["pdf", "docx"]
     page_count: int | None
     status: str
@@ -149,6 +150,8 @@ async def upload_resume(
     settings: Annotated[Settings, Depends(get_settings)],
     db=Depends(get_db),
 ):
+    original_filename = file.filename
+
     # Check the current plan and capacity before reading or extracting the file.
     try:
         plan, count = await run_in_threadpool(
@@ -183,7 +186,7 @@ async def upload_resume(
 
     try:
         run_id = await run_in_threadpool(
-            create_resume_run, db, user.id, extracted
+            create_resume_run, db, user.id, extracted, original_filename
         )
     except ResumeLimitReached as error:
         raise _limit_problem(error.limit) from None
@@ -545,7 +548,7 @@ async def remove_resume(
             delete_resume_run, db, user.id, str(resume_id)
         )
     except ResumeStoreError:
-        raise _database_problem("We couldn't load your resumes. Please try again.") from None
+        raise _database_problem("We couldn't delete your resume. Please try again.") from None
 
     if not deleted:
         raise _problem(404, "not_found", "Resume not found.")

@@ -1,80 +1,102 @@
 @import "tailwindcss";
 
 @theme {
-  /* Typefaces: Bricolage Grotesque for headings, Figtree for everything else. */
-  --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Bricolage Grotesque Variable", "Figtree Variable", ui-sans-serif,
-    system-ui, sans-serif;
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
-  /* Colors */
-  --color-paper: #fbfbfe; /* page background */
-  --color-ink: #0f1b3d; /* dark navy text */
-  --color-ink-soft: #55607d; /* secondary text (6:1 contrast on paper) */
-  --color-line: #e3e6f0; /* borders and dividers */
-  --color-brand: #4f46e5; /* indigo accent */
-  --color-brand-strong: #4338ca; /* hover and pressed */
-  --color-brand-soft: #eef0ff; /* light indigo tint */
+  --color-paper: #0a0809;
+  --color-ink: #eee9e4;
+  --color-ink-soft: #aba3a1;
+  --color-line: rgb(238 233 228 / 0.16);
+  --color-brand: #921830;
+  --color-brand-strong: #b8213f;
+  --color-brand-soft: #2a0f16;
 
-  /* The one motion the base ships with: menus opening. */
+  --color-maroon: #7a1023;
+  --color-rose: #e2677b;
+  --color-bone: #eee9e4;
+  --color-surface: #120e0f;
+  --color-surface-raised: #1a1415;
+
   --animate-menu-in: menu-in 150ms ease-out;
-  --animate-rise: rise 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-rise: rise 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  --animate-bob: bob 7s ease-in-out infinite alternate;
+  --animate-sweep: sweep 850ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  --animate-marquee: marquee 70s linear infinite;
+  --animate-ring: ring 2.6s ease-out infinite;
   @keyframes rise {
-    from {
-      opacity: 0;
-      transform: translateY(10px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: none; }
   }
   @keyframes menu-in {
-    from {
-      opacity: 0;
-      transform: translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes bob {
+    from { transform: translateY(0); }
+    to { transform: translateY(-9px); }
+  }
+  @keyframes sweep {
+    to { background-size: 100% 86%; }
+  }
+  @keyframes marquee {
+    to { transform: translateX(-50%); }
+  }
+  @keyframes ring {
+    from { transform: scale(1); opacity: 0.8; }
+    to { transform: scale(1.22, 1.6); opacity: 0; }
   }
 }
 
 @layer base {
-  html {
-    scroll-behavior: smooth;
-    scroll-padding-top: 5rem; /* keep anchor targets clear of the sticky navbar */
-  }
+  html { scroll-behavior: smooth; scroll-padding-top: 5rem; background: var(--color-paper); color-scheme: dark; }
+  body { background-color: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+  h1, h2, h3 { font-family: var(--font-display); font-weight: 800; font-stretch: 106%; letter-spacing: -0.035em; text-wrap: balance; }
+  ::selection { background-color: var(--color-brand); color: #fff; }
+}
 
-  body {
-    background-color: var(--color-paper);
-    color: var(--color-ink);
-    font-family: var(--font-sans);
-    -webkit-font-smoothing: antialiased;
-  }
+/* Keyframes and helpers that live outside @theme so they are always in the build. */
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
 
-  h1,
-  h2,
-  h3 {
-    font-family: var(--font-display);
-    font-weight: 600;
-    letter-spacing: -0.02em;
-    text-wrap: balance;
-  }
+/* Children of a form rise in one after another. Used by the auth card. */
+.auth-stagger > form > * {
+  animation: rise-in 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: calc(0.45s + var(--i, 0) * 70ms);
+}
+.auth-stagger > form > :nth-child(2) { --i: 1; }
+.auth-stagger > form > :nth-child(3) { --i: 2; }
+.auth-stagger > form > :nth-child(4) { --i: 3; }
+.auth-stagger > form > :nth-child(5) { --i: 4; }
+.auth-stagger > form > :nth-child(6) { --i: 5; }
+.auth-stagger > form > :nth-child(7) { --i: 6; }
+.auth-stagger > form > :nth-child(8) { --i: 7; }
+.auth-stagger > form > :nth-child(n + 9) { --i: 8; }
 
-  ::selection {
-    background-color: var(--color-brand-soft);
-  }
+/* Browser autofill would otherwise paint inputs white. */
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-ink);
+  caret-color: var(--color-ink);
+  box-shadow: 0 0 0 1000px var(--color-paper) inset;
+  transition: background-color 9999s ease-out;
+}
+
+/* Checkboxes and radios use the brand maroon. */
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--color-brand-strong);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  *,
-  *::before,
-  *::after {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

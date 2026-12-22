@@ -1,10 +1,13 @@
 import { Route, Routes } from 'react-router-dom'
 import Button from './components/Button'
 import Container from './components/Container'
+import NotFoundArt from './components/fx/NotFoundArt'
+import SplitWords from './components/fx/SplitWords'
 import DashboardLayout from './components/dashboard/DashboardLayout'
 import GuestRoute from './components/GuestRoute'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
+import ChristmasExperience from './components/ChristmasExperience'
 import AuthCallback from './pages/AuthCallback'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
@@ -21,19 +24,24 @@ import Resume from './pages/dashboard/Resume'
 
 function NotFound() {
   return (
-    <Container size="narrow" className="py-16 sm:py-24">
-      <h1 className="text-3xl sm:text-4xl">Page not found</h1>
-      <p className="mt-3 text-ink-soft">The page you opened doesn't exist or has moved.</p>
-      <Button to="/" variant="secondary" className="mt-6">
-        Back to home
-      </Button>
-    </Container>
+    <section className="relative overflow-hidden">
+      <NotFoundArt />
+      <Container size="narrow" className="relative py-20 sm:py-32">
+        <SplitWords as="h1" text="Page not found" className="text-5xl sm:text-7xl" />
+        <p className="mt-4 max-w-prose text-lg text-ink-soft">The page you opened doesn't exist or has moved.</p>
+        <Button to="/" className="mt-8">
+          Back to home
+        </Button>
+      </Container>
+    </section>
   )
 }
 
 export default function App() {
   return (
-    <Routes>
+    <>
+      <ChristmasExperience />
+      <Routes>
       {/* Logged-in area: its own layout, without the marketing navbar and footer. */}
       <Route element={<ProtectedRoute />}>
         <Route element={<DashboardLayout />}>
@@ -61,5 +69,6 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </>
   )
 }

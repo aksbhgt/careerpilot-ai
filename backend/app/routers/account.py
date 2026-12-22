@@ -1,10 +1,8 @@
 from datetime import datetime, timezone
 import hashlib
 import html
-
 import httpx
 from app.config import get_settings
-
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -21,8 +19,9 @@ class ProfileUpdate(BaseModel):
 
     full_name: str | None = Field(default=None, max_length=100)
     course: str | None = Field(default=None, max_length=100)
+    interested_job_role: str | None = Field(default=None, max_length=100)
 
-    @field_validator("full_name", "course")
+    @field_validator("full_name", "course", "interested_job_role")
     @classmethod
     def clean_text(cls, value):
         if value is None:
@@ -34,8 +33,51 @@ class ProfileUpdate(BaseModel):
 def _profile_query(db, user_id: str):
     return (
         db.table("profiles")
-        .select("full_name,course")
+        .select("full_name,course,interested_job_role")
         .eq("id", user_id)
+    )
+
+
+def _profile_record(result):
+    if not result.data:
+        return None
+    return result.data[0] if isinstance(result.data, list) else result.data
+
+
+def _read_auth_full_name(db, user_id: str):
+    response = db.auth.admin.get_user_by_id(user_id)
+    auth_user = getattr(response, "user", None)
+    metadata = getattr(auth_user, "user_metadata", None)
+    if str(getattr(auth_user, "id", "")) != user_id or not isinstance(metadata, dict):
+        raise RuntimeError("Could not verify Auth user metadata")
+    return metadata.get("full_name")
+
+
+def _write_auth_full_name(db, user_id: str, full_name: str | None):
+    response = db.auth.admin.update_user_by_id(
+        user_id,
+        {"user_metadata": {"full_name": full_name}},
+    )
+    auth_user = getattr(response, "user", None)
+    metadata = getattr(auth_user, "user_metadata", None)
+    if (
+        str(getattr(auth_user, "id", "")) != user_id
+        or not isinstance(metadata, dict)
+        or metadata.get("full_name") != full_name
+    ):
+        raise RuntimeError("Auth full name update could not be verified")
+
+
+def _restore_profile_changes(db, user_id: str, changes: dict, previous_profile: dict) -> bool:
+    previous_values = {field: previous_profile.get(field) for field in changes}
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        db.table("profiles").update(previous_values).eq("id", user_id).execute()
+        restored = _profile_record(_profile_query(db, user_id).execute())
+    except Exception:
+        return False
+    return bool(restored) and all(
+        restored.get(field) == value for field, value in previous_values.items()
     )
 
 
@@ -57,13 +99,14 @@ def read_profile(
             detail="Profile is temporarily unavailable. Please try again.",
         ) from None
 
-    if not result.data:
+    profile = _profile_record(result)
+    if not profile:
         raise HTTPException(status_code=404, detail="Profile not found.")
 
-    profile = result.data[0] if isinstance(result.data, list) else result.data
     return {
         "full_name": profile.get("full_name"),
         "course": profile.get("course"),
+        "interested_job_role": profile.get("interested_job_role"),
     }
 
 
@@ -78,6 +121,81 @@ def update_profile(
     if not changes:
         raise HTTPException(status_code=422, detail="No profile changes provided.")
 
+    if "full_name" in changes:
+        try:
+            previous_profile = _profile_record(_profile_query(db, user.id).execute())
+        except Exception:
+            raise HTTPException(
+                status_code=503,
+                detail="Profile update is temporarily unavailable. Please try again.",
+            ) from None
+        if not previous_profile:
+            raise HTTPException(status_code=404, detail="Profile not found.")
+        previous_profile = dict(previous_profile)
+
+        try:
+            previous_auth_name = _read_auth_full_name(db, user.id)
+        except Exception:
+            raise HTTPException(
+                status_code=503,
+                detail="Profile synchronization is temporarily unavailable. Please try again.",
+            ) from None
+
+        try:
+            db.table("profiles").update(changes).eq("id", user.id).execute()
+            result = _profile_query(db, user.id).execute()
+        except Exception:
+            if not _restore_profile_changes(db, user.id, changes, previous_profile):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Profile synchronization could not be confirmed. Please try again.",
+                ) from None
+            raise HTTPException(
+                status_code=503,
+                detail="Profile update is temporarily unavailable. Please try again.",
+            ) from None
+
+        profile = _profile_record(result)
+        if not profile:
+            if not _restore_profile_changes(db, user.id, changes, previous_profile):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Profile synchronization could not be confirmed. Please try again.",
+                )
+            raise HTTPException(status_code=404, detail="Profile not found.")
+
+        try:
+            _write_auth_full_name(db, user.id, changes["full_name"])
+        except Exception:
+            profile_restored = _restore_profile_changes(
+                db, user.id, changes, previous_profile
+            )
+            try:
+                _write_auth_full_name(db, user.id, previous_auth_name)
+                auth_restored = True
+            except Exception:
+                auth_restored = False
+
+            if (
+                not profile_restored
+                or not auth_restored
+                or previous_profile.get("full_name") != previous_auth_name
+            ):
+                raise HTTPException(
+                    status_code=503,
+                    detail="Profile synchronization could not be confirmed. Please try again.",
+                ) from None
+            raise HTTPException(
+                status_code=503,
+                detail="Profile synchronization failed. Your previous values were restored. Please try again.",
+            ) from None
+
+        return {
+            "full_name": profile.get("full_name"),
+            "course": profile.get("course"),
+            "interested_job_role": profile.get("interested_job_role"),
+        }
+
     try:
         db.table("profiles").update(changes).eq("id", user.id).execute()
         result = _profile_query(db, user.id).execute()
@@ -87,13 +205,14 @@ def update_profile(
             detail="Profile update is temporarily unavailable. Please try again.",
         ) from None
 
-    if not result.data:
+    profile = _profile_record(result)
+    if not profile:
         raise HTTPException(status_code=404, detail="Profile not found.")
 
-    profile = result.data[0] if isinstance(result.data, list) else result.data
     return {
         "full_name": profile.get("full_name"),
         "course": profile.get("course"),
+        "interested_job_role": profile.get("interested_job_role"),
     }
 
 
@@ -114,7 +233,6 @@ def delete_account(
         status_code=204,
         headers={"Cache-Control": "private, no-store"},
     )
-
 @router.post("/account/email-change-welcome")
 async def send_email_change_welcome(
     user: CurrentUserDep,

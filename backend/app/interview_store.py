@@ -48,6 +48,7 @@ def create_session(
     focus: str,
     resume_id: str | None,
     questions: list[dict],
+    transcript: dict | None = None,
 ) -> dict:
     """Atomically enforce the saved-session cap and insert the session.
 
@@ -66,6 +67,7 @@ def create_session(
                 "p_resume_id": resume_id,
                 "p_question_count": len(questions),
                 "p_questions": questions,
+                "p_transcript": transcript,
             },
         ).execute()
         data = result.data
@@ -184,3 +186,41 @@ def release_answer_claim(
     except Exception:
         # The database claim expires automatically and can then be recovered.
         pass
+
+def delete_session_if_in_progress(db, user_id: str, session_id: str) -> str:
+    """Atomically delete an owned in-progress session.
+
+    Returns one of: deleted, not_found, completed, conflict.
+    """
+    try:
+        result = db.rpc(
+            "delete_interview_session_if_in_progress",
+            {
+                "p_user_id": user_id,
+                "p_session_id": session_id,
+            },
+        ).execute()
+        data = _rpc_row(result)
+        status = data.get("status")
+        if status not in {"deleted", "not_found", "completed", "conflict"}:
+            raise InterviewStoreError
+        return status
+    except InterviewStoreError:
+        raise
+    except Exception:
+        raise InterviewStoreError from None
+
+
+def delete_session(db, user_id: str, session_id: str) -> bool:
+    """Delete one user-owned session. Returns True when a row was deleted."""
+    try:
+        result = (
+            db.table(TABLE)
+            .delete()
+            .eq("id", session_id)
+            .eq("user_id", user_id)
+            .execute()
+        )
+        return bool(result.data)
+    except Exception:
+        raise InterviewStoreError from None

@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
 import Alert from '../Alert'
 import Button from '../Button'
+import Working from '../fx/Working'
 import SessionExpiredNotice from './SessionExpiredNotice'
 import { api, errorMessage } from '../../lib/api'
 import { isSessionError } from '../../lib/apiErrors'
@@ -11,48 +13,30 @@ import {
   validateProfile,
 } from '../../lib/profile'
 
-const EMPTY_PROFILE = { full_name: '', course: '' }
+const labelClass = 'block font-mono text-xs tracking-[0.09em] text-ink-soft uppercase'
+const wrapClass =
+  'relative mt-2 after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-rose after:transition-transform after:duration-300 focus-within:after:scale-x-100'
+const inputClass =
+  'h-12 w-full rounded-none border border-line bg-paper px-3.5 text-base text-ink transition-colors hover:border-bone/40 focus-visible:border-rose focus-visible:outline-none aria-[invalid=true]:border-red-400 disabled:opacity-60'
 
 export default function ProfileEditor() {
-  const [profile, setProfile] = useState(EMPTY_PROFILE)
-  const [draft, setDraft] = useState(EMPTY_PROFILE)
-  const [status, setStatus] = useState('loading')
+  const { profileState, updateProfile } = useOutletContext()
+  const { profile, status } = profileState
+  const [draftState, setDraft] = useState(null)
+  const draft = draftState ?? profile
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [success, setSuccess] = useState('')
-  const [attempt, setAttempt] = useState(0)
   const [showValidation, setShowValidation] = useState(false)
   const inFlight = useRef(false)
 
-  useEffect(() => {
-    let active = true
-    api
-      .get('/api/profile')
-      .then((result) => {
-        if (!active) return
-        const values = normalizeProfile(result)
-        setProfile(values)
-        setDraft(values)
-        setStatus('ready')
-        setError(null)
-      })
-      .catch((failure) => {
-        if (!active) return
-        setError(failure)
-        setStatus('error')
-      })
-    return () => {
-      active = false
-    }
-  }, [attempt])
-
   const errors = validateProfile(draft)
-  const hasChanges = draft.full_name !== profile.full_name || draft.course !== profile.course
+  const hasChanges = Object.keys(profile).some((field) => draft[field] !== profile[field])
   const hasValidationErrors = Object.keys(errors).length > 0
 
   function updateField(event) {
     const { name, value } = event.target
-    setDraft((current) => ({ ...current, [name]: value }))
+    setDraft((current) => ({ ...(current ?? profile), [name]: value }))
     setError(null)
     setSuccess('')
   }
@@ -70,7 +54,7 @@ export default function ProfileEditor() {
       const updated = normalizeProfile(
         await api.patch('/api/profile', profileUpdatePayload(draft)),
       )
-      setProfile(updated)
+      updateProfile(updated)
       setDraft(updated)
       setSuccess('Your profile was saved.')
       setShowValidation(false)
@@ -82,39 +66,45 @@ export default function ProfileEditor() {
     }
   }
 
-  function retry() {
-    setError(null)
-    setStatus('loading')
-    setAttempt((current) => current + 1)
-  }
+  const fields = [
+    ['profile-full-name', 'full_name', 'Full name', 'name', 'profile-name-error'],
+    ['profile-interested-job-role', 'interested_job_role', 'Interested job role', 'off', 'profile-role-error'],
+    ['profile-course', 'course', 'Course', 'off', 'profile-course-error'],
+  ]
 
   return (
     <section
       aria-labelledby="profile-heading"
       aria-busy={status === 'loading' || saving}
-      className="rounded-2xl border border-line bg-white p-6 sm:p-8"
+      className="border border-line border-t-2 border-t-maroon bg-surface p-6 sm:p-8"
     >
-      <h2 id="profile-heading" className="text-xl">
+      <h2 id="profile-heading" className="text-2xl">
         Profile
       </h2>
       <p className="mt-2 text-sm text-ink-soft">
-        Update the name and course shown on your profile.
+        Update the name, course, and interested job role shown on your profile.
       </p>
 
       {status === 'loading' && (
-        <p role="status" className="mt-5 text-ink-soft">
-          Loading your profile…
-        </p>
+        <div>
+          <p role="status" className="mt-5 text-ink-soft">
+            Loading your profile…
+          </p>
+          <div aria-hidden="true" className="mt-4 space-y-3">
+            <div className="h-12 animate-pulse bg-line" />
+            <div className="h-12 animate-pulse bg-line" />
+          </div>
+        </div>
       )}
 
       {status === 'error' && (
         <div className="mt-5">
-          {isSessionError(error) ? (
+          {isSessionError(profileState.error) ? (
             <SessionExpiredNotice />
           ) : (
             <>
-              <Alert>{errorMessage(error)}</Alert>
-              <Button variant="secondary" className="mt-4" onClick={retry}>
+              <Alert>{errorMessage(profileState.error)}</Alert>
+              <Button variant="secondary" className="mt-4" onClick={profileState.retry}>
                 Try again
               </Button>
             </>
@@ -123,54 +113,34 @@ export default function ProfileEditor() {
       )}
 
       {status === 'ready' && (
-        <form onSubmit={saveProfile} className="mt-5 space-y-5">
-          <div>
-            <label htmlFor="profile-full-name" className="block text-sm font-medium">
-              Full name
-            </label>
-            <input
-              id="profile-full-name"
-              name="full_name"
-              type="text"
-              autoComplete="name"
-              maxLength={PROFILE_FIELD_MAX_LENGTH}
-              value={draft.full_name}
-              disabled={saving || isSessionError(error)}
-              onChange={updateField}
-              aria-invalid={showValidation && Boolean(errors.full_name)}
-              aria-describedby={showValidation && errors.full_name ? 'profile-name-error' : undefined}
-              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-white px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60"
-            />
-            {showValidation && errors.full_name && (
-              <p id="profile-name-error" className="mt-1.5 text-sm text-red-800">
-                {errors.full_name}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="profile-course" className="block text-sm font-medium">
-              Course
-            </label>
-            <input
-              id="profile-course"
-              name="course"
-              type="text"
-              autoComplete="off"
-              maxLength={PROFILE_FIELD_MAX_LENGTH}
-              value={draft.course}
-              disabled={saving || isSessionError(error)}
-              onChange={updateField}
-              aria-invalid={showValidation && Boolean(errors.course)}
-              aria-describedby={showValidation && errors.course ? 'profile-course-error' : undefined}
-              className="mt-1.5 h-11 w-full rounded-lg border border-line bg-white px-3 text-base text-ink focus-visible:outline-2 focus-visible:outline-brand disabled:opacity-60"
-            />
-            {showValidation && errors.course && (
-              <p id="profile-course-error" className="mt-1.5 text-sm text-red-800">
-                {errors.course}
-              </p>
-            )}
-          </div>
+        <form onSubmit={saveProfile} className="auth-stagger mt-5 space-y-5">
+          {fields.map(([id, name, label, autoComplete, errorId]) => (
+            <div key={id}>
+              <label htmlFor={id} className={labelClass}>
+                {label}
+              </label>
+              <div className={wrapClass}>
+                <input
+                  id={id}
+                  name={name}
+                  type="text"
+                  autoComplete={autoComplete}
+                  maxLength={PROFILE_FIELD_MAX_LENGTH}
+                  value={draft[name]}
+                  disabled={saving || isSessionError(error)}
+                  onChange={updateField}
+                  aria-invalid={showValidation && Boolean(errors[name])}
+                  aria-describedby={showValidation && errors[name] ? errorId : undefined}
+                  className={inputClass}
+                />
+              </div>
+              {showValidation && errors[name] && (
+                <p id={errorId} className="mt-1.5 text-sm text-red-300">
+                  {errors[name]}
+                </p>
+              )}
+            </div>
+          ))}
 
           <div className="flex flex-wrap items-center gap-4">
             <Button
@@ -185,6 +155,7 @@ export default function ProfileEditor() {
               </span>
             )}
           </div>
+          {saving && <Working />}
 
           <div aria-live="polite">
             {success && <Alert tone="success">{success}</Alert>}

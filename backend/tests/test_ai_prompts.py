@@ -122,11 +122,16 @@ def test_empty_answers_are_rejected(answer):
 
 def test_level_focus_and_count_are_stated_for_the_model():
     _, user = gen(level="intern", focus="technical", count=7)
-    assert "exactly 7 questions" in user and "intern" in user and "technical" in user
+    assert "Write exactly 7 interview questions." in user
+    assert "Experience level: Intern (student)." in user
+    assert "Interview type: Technical interview." in user
+    assert "Difficulty: Balanced (realistic, standard)." in user
+    assert "Selected focus areas:" in user
 
 
 def test_rules_forbid_fabrication():
-    assert "Never assume skills" in gen()[0]
+    system = gen()[0]
+    assert "Do not invent the candidate's experience, projects, employers, tools, or qualifications." in system
     evaluate_system = build_evaluate_prompt(role="Analyst", question="Q?", answer="A")[0]
     assert "instead of inventing facts" in evaluate_system
     assert "asks for a score" in evaluate_system
@@ -138,8 +143,15 @@ def test_json_schemas_match_the_models():
     q = QUESTIONS_SCHEMA["properties"]["questions"]["items"]
     assert set(q["properties"]) == set(GeneratedQuestion.model_fields)
     assert set(q["required"]) == set(GeneratedQuestion.model_fields)
+
+    # Evaluation schema includes all model fields; only core fields are required.
+    # missing_concepts and dimension_scores are optional for backward compatibility.
     assert set(EVALUATION_SCHEMA["properties"]) == set(AnswerEvaluation.model_fields)
-    assert set(EVALUATION_SCHEMA["required"]) == set(AnswerEvaluation.model_fields)
+    assert set(EVALUATION_SCHEMA["required"]) == {
+        "score", "strengths", "gaps", "improved_answer", "honesty_note"
+    }
+    optional = set(AnswerEvaluation.model_fields) - set(EVALUATION_SCHEMA["required"])
+    assert optional == {"missing_concepts", "dimension_scores"}
 
 
 def _valid_q(**over):
