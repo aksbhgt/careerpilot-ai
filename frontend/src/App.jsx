@@ -7,6 +7,7 @@ import DashboardLayout from './components/dashboard/DashboardLayout'
 import GuestRoute from './components/GuestRoute'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
+import ChristmasExperience from './components/ChristmasExperience'
 import AuthCallback from './pages/AuthCallback'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
@@ -38,7 +39,9 @@ function NotFound() {
 
 export default function App() {
   return (
-    <Routes>
+    <>
+      <ChristmasExperience />
+      <Routes>
       {/* Logged-in area: its own layout, without the marketing navbar and footer. */}
       <Route element={<ProtectedRoute />}>
         <Route element={<DashboardLayout />}>
@@ -66,5 +69,6 @@ export default function App() {
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
+    </>
   )
 }
