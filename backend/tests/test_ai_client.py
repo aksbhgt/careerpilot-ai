@@ -84,16 +84,16 @@ def make(recorder, **kw):
     return client, sleeps
 
 
-def gen(client, count=2):
+def gen(client, count=5):
     return generate_questions(client, role="Data Analyst", level="fresher",
                               focus="mixed", count=count)
 
 
 def test_success_returns_validated_questions_and_uses_the_adapter_request():
-    rec = Recorder(reply({"questions": [question(0), question(1)]}))
+    rec = Recorder(reply({"questions": [question(i) for i in range(5)]}))
     client, _ = make(rec)
     result = gen(client)
-    assert [q.text for q in result] == ["Question 0 about SQL?", "Question 1 about SQL?"]
+    assert [q.text for q in result] == [f"Question {i} about SQL?" for i in range(5)]
 
     request = rec.requests[0]
     assert str(request.url) == URL
@@ -118,21 +118,21 @@ def test_evaluation_uses_its_own_schema_and_low_temperature():
 
 
 def test_code_fenced_json_is_accepted():
-    fenced = "```json\n" + json.dumps({"questions": [question()]}) + "\n```"
+    fenced = "```json\n" + json.dumps({"questions": [question(i) for i in range(5)]}) + "\n```"
     client, _ = make(Recorder(reply(fenced)))
-    assert len(gen(client, 1)) == 1
+    assert len(gen(client, 5)) == 5
 
 
 def test_extra_questions_are_trimmed_to_the_requested_count():
-    client, _ = make(Recorder(reply({"questions": [question(i) for i in range(5)]})))
-    assert len(gen(client, 3)) == 3
+    client, _ = make(Recorder(reply({"questions": [question(i) for i in range(8)]})))
+    assert len(gen(client, 5)) == 5
 
 
 @pytest.mark.parametrize("status", [429, 500, 503, 529])
 def test_one_retry_then_success(status):
-    rec = Recorder(httpx.Response(status), reply({"questions": [question()]}))
+    rec = Recorder(httpx.Response(status), reply({"questions": [question(i) for i in range(5)]}))
     client, sleeps = make(rec)
-    assert len(gen(client, 1)) == 1
+    assert len(gen(client, 5)) == 5
     assert len(rec.requests) == 2 and len(sleeps) == 1
 
 
@@ -155,9 +155,9 @@ def test_persistent_provider_failure_is_ai_unavailable():
 
 
 def test_retry_after_is_honoured_but_capped():
-    rec = Recorder(httpx.Response(429, headers={"retry-after": "120"}), reply({"questions": [question()]}))
+    rec = Recorder(httpx.Response(429, headers={"retry-after": "120"}), reply({"questions": [question(i) for i in range(5)]}))
     client, sleeps = make(rec)
-    gen(client, 1)
+    gen(client, 5)
     assert sleeps == [client_module.MAX_RETRY_AFTER_S]
 
 
@@ -181,9 +181,9 @@ def test_timeout_is_not_retried():
 
 
 def test_network_error_is_retried_once():
-    rec = Recorder(httpx.ConnectError("down"), reply({"questions": [question()]}))
+    rec = Recorder(httpx.ConnectError("down"), reply({"questions": [question(i) for i in range(5)]}))
     client, _ = make(rec)
-    assert len(gen(client, 1)) == 1
+    assert len(gen(client, 5)) == 5
     assert len(rec.requests) == 2
 
 
@@ -237,17 +237,17 @@ def test_evaluation_rounds_a_fractional_score():
     {"model": "../x"}, {"model": "m?key=1"},
 ])
 def test_unconfigured_or_unsafe_settings_make_no_request(kwargs):
-    rec = Recorder(reply({"questions": [question()]}))
+    rec = Recorder(reply({"questions": [question(i) for i in range(5)]}))
     client, _ = make(rec, **kwargs)
     with pytest.raises(AiError) as caught:
-        gen(client, 1)
+        gen(client, 5)
     assert (caught.value.code, caught.value.reason) == ("ai_unavailable", "not_configured")
     assert rec.requests == []
 
 
 def test_default_dependency_fails_safely_without_a_provider():
     with pytest.raises(AiError) as caught:
-        gen(get_ai_client(), 1)
+        gen(get_ai_client(), 5)
 
     assert (caught.value.code, caught.value.reason) == (
         "ai_unavailable",
@@ -268,7 +268,7 @@ def test_concurrency_is_capped_and_waiting_requests_get_ai_busy(monkeypatch):
         release.wait(5)
         with lock:
             state["active"] -= 1
-        return reply({"questions": [question()]})
+        return reply({"questions": [question(i) for i in range(5)]})
 
     client = AiClient(adapter=TestAdapter(), api_key=KEY, model=MODEL, max_concurrency=2,
                       transport=httpx.MockTransport(handler), sleep=lambda s: None)
@@ -276,7 +276,7 @@ def test_concurrency_is_capped_and_waiting_requests_get_ai_busy(monkeypatch):
 
     def call():
         try:
-            gen(client, 1)
+            gen(client, 5)
             outcomes.append("ok")
         except AiError as error:
             outcomes.append(error.code)
@@ -328,3 +328,105 @@ def test_nothing_sensitive_is_ever_logged(scenario, caplog):
         assert OUTPUT_MARK not in str(error) and OUTPUT_MARK not in repr(error)
     for secret in (KEY, PROMPT_MARK, ANSWER_MARK, OUTPUT_MARK):
         assert secret not in caplog.text
+
+
+class FakeTokenBudget:
+    def __init__(self, error=None):
+        self.error = error
+        self.reservations = []
+        self.reconciliations = []
+
+    def reserve(self, tokens):
+        if self.error:
+            raise self.error
+        reservation = {"tokens": tokens}
+        self.reservations.append(reservation)
+        return reservation
+
+    def reconcile(self, reservation, actual_tokens):
+        self.reconciliations.append((reservation, actual_tokens))
+
+
+class UsageTestAdapter(TestAdapter):
+    def extract_usage_tokens(self, data):
+        return data.get("usage")
+
+
+def make_budget_client(recorder, budget, adapter=None):
+    return AiClient(
+        adapter=adapter or TestAdapter(),
+        api_key=KEY,
+        model=MODEL,
+        transport=httpx.MockTransport(recorder),
+        sleep=lambda _: None,
+        token_budget=budget,
+    )
+
+
+def test_budget_exhaustion_blocks_provider_request():
+    from app.ai.budget import BudgetExhausted
+
+    rec = Recorder(reply({"questions": [question(i) for i in range(5)]}))
+    budget = FakeTokenBudget(error=BudgetExhausted())
+    client = make_budget_client(rec, budget)
+
+    with pytest.raises(AiError) as caught:
+        gen(client, 5)
+
+    assert caught.value.code == "ai_budget_exhausted"
+    assert rec.requests == []
+
+
+def test_budget_backend_failure_blocks_provider_request():
+    from app.ai.budget import BudgetUnavailable
+
+    rec = Recorder(reply({"questions": [question(i) for i in range(5)]}))
+    budget = FakeTokenBudget(error=BudgetUnavailable())
+    client = make_budget_client(rec, budget)
+
+    with pytest.raises(AiError) as caught:
+        gen(client, 5)
+
+    assert caught.value.code == "ai_budget_unavailable"
+    assert rec.requests == []
+
+
+def test_each_provider_retry_gets_a_separate_reservation():
+    rec = Recorder(
+        httpx.Response(503),
+        reply({"questions": [question(i) for i in range(5)]}),
+    )
+    budget = FakeTokenBudget()
+    client = make_budget_client(rec, budget)
+
+    assert len(gen(client, 5)) == 5
+    assert len(budget.reservations) == 2
+    assert budget.reconciliations == []
+
+
+def test_success_reconciles_actual_usage():
+    response = httpx.Response(
+        200,
+        json={
+            "text": json.dumps({"questions": [question(i) for i in range(5)]}),
+            "stop": "end",
+            "usage": 321,
+        },
+    )
+    rec = Recorder(response)
+    budget = FakeTokenBudget()
+    client = make_budget_client(rec, budget, UsageTestAdapter())
+
+    assert len(gen(client, 5)) == 5
+    assert len(budget.reservations) == 1
+    assert budget.reconciliations == [(budget.reservations[0], 321)]
+
+
+def test_missing_usage_metadata_retains_full_reservation():
+    rec = Recorder(reply({"questions": [question(i) for i in range(5)]}))
+    budget = FakeTokenBudget()
+    client = make_budget_client(rec, budget)
+
+    assert len(gen(client, 5)) == 5
+    assert len(budget.reservations) == 1
+    assert budget.reconciliations == []

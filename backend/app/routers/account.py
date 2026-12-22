@@ -1,7 +1,6 @@
 from datetime import datetime, timezone
 import hashlib
 import html
-
 import httpx
 from app.config import get_settings
 from typing import Annotated
