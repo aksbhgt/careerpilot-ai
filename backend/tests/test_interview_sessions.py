@@ -84,6 +84,8 @@ class FakeDb:
         self.lock = threading.Lock()
         self.fail_table = None
         self.fail_rpc = False
+        self.fail_rpc_name = None
+        self.fail_rpc_after = None  # name -> callable(db, params)
         self.claims = {}
         self.expire_claim_before_finalize = False
 
@@ -127,7 +129,7 @@ class FakeDb:
 
         class Call:
             def execute(_self):
-                if db.fail_rpc:
+                if db.fail_rpc and (db.fail_rpc_name is None or db.fail_rpc_name == name):
                     raise RuntimeError("secret rpc internals")
 
                 with db.lock:
@@ -158,9 +160,14 @@ class FakeDb:
                             "overall_score": None, "resume_id": params["p_resume_id"],
                             "completed_at": None,
                             "created_at": datetime.now(timezone.utc).isoformat(),
-                            "transcript": None, "questions": params["p_questions"],
+                            "transcript": params.get("p_transcript"),
+                            "questions": params["p_questions"],
                         }
                         rows.append(row)
+                        # Test hook: simulate failure after row insert (e.g. transcript update failure)
+                        hook = (db.fail_rpc_after or {}).get(name)
+                        if hook:
+                            hook(db, params, row)
                         summary = {k: row[k] for k in (
                             "id", "target_role", "level", "focus", "status",
                             "question_count", "overall_score", "resume_id",
@@ -340,6 +347,26 @@ class FakeDb:
                             db.claims.pop(key, None)
                             return SimpleNamespace(data=True)
                         return SimpleNamespace(data=False)
+
+                    if name == "delete_interview_session_if_in_progress":
+                        sid = params["p_session_id"]
+                        owner = params["p_user_id"]
+                        row = next(
+                            (r for r in db.tables.get("interview_sessions", [])
+                             if r["id"] == sid and r["user_id"] == owner),
+                            None,
+                        )
+                        if row is None:
+                            return SimpleNamespace(data={"status": "not_found"})
+                        if row.get("status") == "completed":
+                            return SimpleNamespace(data={"status": "completed"})
+                        if row.get("status") != "in_progress":
+                            return SimpleNamespace(data={"status": "conflict"})
+                        db.tables["interview_sessions"] = [
+                            r for r in db.tables.get("interview_sessions", [])
+                            if not (r["id"] == sid and r["user_id"] == owner)
+                        ]
+                        return SimpleNamespace(data={"status": "deleted"})
 
                     raise AssertionError(f"Unexpected RPC: {name}")
 
@@ -987,3 +1014,128 @@ def test_answer_content_is_not_logged(env, api, caplog):
 
     assert ANSWER_MARK not in caplog.text
     assert SECRET_HINT not in caplog.text
+
+def test_create_session_persists_transcript_atomically(env, api):
+    response = create(api, count=5)
+    assert response.status_code == 201
+    body = response.json()
+    rows = env.db.sessions(USER_A)
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["id"] == body["id"]
+    assert row["transcript"] == {
+        "settings": {
+            "experience_level": "fresher",
+            "interview_type": "mixed",
+            "difficulty": "balanced",
+            "focus_areas": [],
+            "has_job_description": False,
+        },
+        "answers": {},
+    }
+
+
+def test_create_session_limit_behavior_with_transcript_payload(env, api):
+    ok = create(api, count=5)
+    assert ok.status_code == 201
+    assert env.db.sessions(USER_A)[-1]["transcript"]["answers"] == {}
+
+    # Fill remaining cap directly (avoids rate-limit noise).
+    for i in range(19):
+        env.db.seed_session(USER_A, target_role=f"Role {i}")
+
+    denied = create(api)
+    assert denied.status_code == 409
+    assert denied.json()["error"]["code"] == "interview_limit_reached"
+    assert len(env.db.sessions(USER_A)) == 20
+
+
+def test_create_session_rpc_failure_does_not_create_duplicate_or_retry(env, api):
+    calls = []
+    original_rpc = env.db.rpc
+
+    def counting_rpc(name, params):
+        if name == "create_interview_session_with_limit":
+            calls.append(dict(params))
+        return original_rpc(name, params)
+
+    env.db.rpc = counting_rpc
+    env.db.fail_rpc = True
+    env.db.fail_rpc_name = "create_interview_session_with_limit"
+
+    response = create(api, count=5)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "database_error"
+    assert env.db.sessions(USER_A) == []
+    assert env.db.used(USER_A, "interview_generate") == 0
+    assert len(calls) == 1
+    assert "p_transcript" in calls[0]
+
+
+def test_create_session_transcript_update_failure_is_not_swallowed(env, api):
+    calls = []
+
+    def fail_after_insert(db, params, row):
+        calls.append(row["id"])
+        # Simulate DB function raising after insert/update failure; in real SQL this rolls back.
+        # The store must not swallow or retry.
+        raise RuntimeError("secret transcript update failure")
+
+    env.db.fail_rpc_after = {"create_interview_session_with_limit": fail_after_insert}
+
+    response = create(api, count=5)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "database_error"
+    assert env.db.used(USER_A, "interview_generate") == 0
+    # No retry: hook ran only once.
+    assert len(calls) == 1
+
+
+def test_delete_session_endpoint_cancels_in_progress_session(env, api):
+    session = env.db.seed_session(USER_A, status="in_progress")
+
+    response = api("DELETE", f"/api/interview/sessions/{session['id']}", USER_A)
+
+    assert response.status_code == 200
+    assert response.json() == {"deleted": True, "id": session["id"]}
+    assert env.db.sessions(USER_A) == []
+
+
+def test_delete_session_endpoint_rejects_completed_session(env, api):
+    session = env.db.seed_session(USER_A, status="completed")
+
+    response = api("DELETE", f"/api/interview/sessions/{session['id']}", USER_A)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "conflict"
+    assert len(env.db.sessions(USER_A)) == 1
+
+
+def test_delete_session_endpoint_returns_404_for_other_users_session(env, api):
+    session = env.db.seed_session(USER_B, status="in_progress")
+
+    response = api("DELETE", f"/api/interview/sessions/{session['id']}", USER_A)
+
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
+    assert len(env.db.sessions(USER_B)) == 1
+
+
+def test_delete_session_atomic_rpc_blocks_completed_race(env, api):
+    # Simulate completion happening atomically inside DB function decision window:
+    # the fake RPC returns completed status, so endpoint must not delete.
+    session = env.db.seed_session(USER_A, status="in_progress")
+    original_rpc = env.db.rpc
+
+    def race_rpc(name, params):
+        if name == "delete_interview_session_if_in_progress":
+            return type("Call", (), {"execute": lambda self: SimpleNamespace(data={"status": "completed"})})()
+        return original_rpc(name, params)
+
+    env.db.rpc = race_rpc
+    response = api("DELETE", f"/api/interview/sessions/{session['id']}", USER_A)
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "conflict"

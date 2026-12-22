@@ -57,43 +57,19 @@ def create_session(
     exceed the cap. Returns the stored summary row.
     """
     try:
-        payload = {
-            "p_user_id": user_id,
-            "p_target_role": role,
-            "p_level": level,
-            "p_focus": focus,
-            "p_resume_id": resume_id,
-            "p_question_count": len(questions),
-            "p_questions": questions,
-        }
-        # Backward compatible: only include transcript when provided; older SQL
-        # functions may not accept this arg, so fall back on signature mismatch.
-        if transcript is not None:
-            payload["p_transcript"] = transcript
-        try:
-            result = db.rpc("create_interview_session_with_limit", payload).execute()
-        except Exception:
-            if transcript is not None and "p_transcript" in payload:
-                # Fallback for deployments where RPC hasn't been updated.
-                payload.pop("p_transcript", None)
-                result = db.rpc("create_interview_session_with_limit", payload).execute()
-                # Best-effort: attach transcript metadata after create (same user-owned row).
-                data = result.data
-                if isinstance(data, list):
-                    data = data[0] if data else {}
-                if data.get("created") and data.get("row", {}).get("id"):
-                    try:
-                        db.table(TABLE).update({"transcript": transcript}).eq("id", data["row"]["id"]).eq("user_id", user_id).execute()
-                    except Exception:
-                        pass
-                # continue with normal processing below
-                if isinstance(data, list):
-                    data = data[0] if data else {}
-                if not data.get("created"):
-                    raise SessionLimitReached(int(data.get("limit", SESSION_LIMITS["free"])))
-                stored = data["row"]
-                return {key: stored.get(key) for key in SUMMARY_COLUMNS.split(",")}
-            raise
+        result = db.rpc(
+            "create_interview_session_with_limit",
+            {
+                "p_user_id": user_id,
+                "p_target_role": role,
+                "p_level": level,
+                "p_focus": focus,
+                "p_resume_id": resume_id,
+                "p_question_count": len(questions),
+                "p_questions": questions,
+                "p_transcript": transcript,
+            },
+        ).execute()
         data = result.data
         if isinstance(data, list):
             data = data[0] if data else {}
@@ -210,6 +186,30 @@ def release_answer_claim(
     except Exception:
         # The database claim expires automatically and can then be recovered.
         pass
+
+def delete_session_if_in_progress(db, user_id: str, session_id: str) -> str:
+    """Atomically delete an owned in-progress session.
+
+    Returns one of: deleted, not_found, completed, conflict.
+    """
+    try:
+        result = db.rpc(
+            "delete_interview_session_if_in_progress",
+            {
+                "p_user_id": user_id,
+                "p_session_id": session_id,
+            },
+        ).execute()
+        data = _rpc_row(result)
+        status = data.get("status")
+        if status not in {"deleted", "not_found", "completed", "conflict"}:
+            raise InterviewStoreError
+        return status
+    except InterviewStoreError:
+        raise
+    except Exception:
+        raise InterviewStoreError from None
+
 
 def delete_session(db, user_id: str, session_id: str) -> bool:
     """Delete one user-owned session. Returns True when a row was deleted."""

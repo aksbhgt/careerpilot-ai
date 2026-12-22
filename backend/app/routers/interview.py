@@ -21,7 +21,7 @@ from app.interview_store import (
     count_sessions,
     claim_answer,
     create_session,
-    delete_session,
+    delete_session_if_in_progress,
     finalize_answer,
     get_session,
     list_sessions,
@@ -720,23 +720,18 @@ async def delete_interview_session(
     db=Depends(get_db),
 ):
     try:
-        row = await run_in_threadpool(get_session, db, user.id, str(session_id))
+        result = await run_in_threadpool(
+            delete_session_if_in_progress, db, user.id, str(session_id)
+        )
     except InterviewStoreError:
         raise _database_problem("We couldn't cancel your session. Please try again.") from None
 
-    if row is None:
+    if result == "not_found":
         raise _problem(404, "not_found", "Interview session not found.")
-
-    if row.get("status") == "completed":
+    if result == "completed":
         raise _problem(409, "conflict", "Completed interview sessions can't be cancelled.")
-
-    try:
-        deleted = await run_in_threadpool(delete_session, db, user.id, str(session_id))
-    except InterviewStoreError:
-        raise _database_problem("We couldn't cancel your session. Please try again.") from None
-
-    if not deleted:
-        raise _problem(404, "not_found", "Interview session not found.")
+    if result != "deleted":
+        raise _database_problem("We couldn't cancel your session. Please try again.")
 
     response.headers["Cache-Control"] = _NO_STORE
     return {"deleted": True, "id": str(session_id)}
