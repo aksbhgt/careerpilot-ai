@@ -19,6 +19,7 @@ test('celebrate fires a maroon/bone burst when allowed', async () => {
   assert.deepEqual(calls[0].colors, ['#921830', '#e2677b', '#eee9e4', '#7a1023'])
   assert.equal(calls[0].zIndex, 9999)
   assert.equal(calls[0].disableForReducedMotion, true)
+  assert.ok(calls.every((options) => options.useWorker === false))
   assert.equal(calls[1].origin.x, 0.9)
 
   // scheduled follow-up fires once
