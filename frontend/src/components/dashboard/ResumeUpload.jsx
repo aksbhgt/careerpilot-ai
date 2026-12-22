@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { motion } from 'motion/react'
 import { api } from '../../lib/api'
 import { isSessionError } from '../../lib/apiErrors'
 import {
@@ -9,6 +10,7 @@ import {
 } from '../../lib/resumes'
 import Alert from '../Alert'
 import Button from '../Button'
+import Working from '../fx/Working'
 import SessionExpiredNotice from './SessionExpiredNotice'
 
 // The server may need a moment to read the file, and a sleeping free server needs up to a minute to wake.
@@ -23,9 +25,9 @@ export default function ResumeUpload({ onChanged }) {
   const [uploading, setUploading] = useState(false)
   const [problem, setProblem] = useState(null) // { text } or { error }
   const [success, setSuccess] = useState('')
+  const [dragging, setDragging] = useState(false)
 
-  function handleChange(event) {
-    const chosen = event.target.files?.[0] ?? null
+  function choose(chosen) {
     setProblem(null)
     setSuccess('')
     if (!chosen) {
@@ -40,6 +42,17 @@ export default function ResumeUpload({ onChanged }) {
       return
     }
     setFile(chosen)
+  }
+
+  function handleChange(event) {
+    choose(event.target.files?.[0] ?? null)
+  }
+
+  function handleDrop(event) {
+    event.preventDefault()
+    setDragging(false)
+    if (uploading) return
+    choose(event.dataTransfer.files?.[0] ?? null)
   }
 
   async function handleSubmit(event) {
@@ -67,8 +80,8 @@ export default function ResumeUpload({ onChanged }) {
   }
 
   return (
-    <section aria-labelledby="upload-heading" className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
-      <h2 id="upload-heading" className="text-xl">
+    <section aria-labelledby="upload-heading" className="relative border border-line border-t-2 border-t-maroon bg-surface p-6 sm:p-8">
+      <h2 id="upload-heading" className="text-2xl">
         Upload a resume
       </h2>
       <p id={hintId} className="mt-2 text-sm text-ink-soft">
@@ -76,10 +89,7 @@ export default function ResumeUpload({ onChanged }) {
       </p>
 
       <form onSubmit={handleSubmit} className="mt-5">
-        <label htmlFor={inputId} className="sr-only">
-          Resume file
-        </label>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-stretch">
           <input
             key={inputKey}
             id={inputId}
@@ -88,21 +98,50 @@ export default function ResumeUpload({ onChanged }) {
             disabled={uploading}
             onChange={handleChange}
             aria-describedby={hintId}
-            className="block min-w-0 flex-1 text-sm text-ink-soft file:mr-3 file:h-11 file:cursor-pointer file:rounded-lg file:border-0 file:bg-brand-soft file:px-4 file:text-sm file:font-medium file:text-rose hover:file:bg-brand-soft/60 disabled:opacity-60"
+            className="peer sr-only"
           />
-          <Button type="submit" disabled={!file || uploading}>
+          <label
+            htmlFor={inputId}
+            onDragOver={(e) => {
+              e.preventDefault()
+              setDragging(true)
+            }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={handleDrop}
+            className={`group relative flex min-h-24 min-w-0 flex-1 cursor-pointer items-center gap-4 overflow-hidden border border-dashed px-5 py-4 transition-colors duration-200 peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-rose peer-disabled:opacity-60 ${dragging ? 'border-rose bg-maroon/40' : 'border-bone/30 bg-paper hover:border-rose'}`}
+          >
+            <motion.span
+              aria-hidden="true"
+              animate={dragging ? { y: -6, scale: 1.12 } : { y: [0, -5, 0] }}
+              transition={dragging ? { duration: 0.2 } : { duration: 2.4, repeat: Infinity, ease: 'easeInOut' }}
+              className="flex size-12 shrink-0 items-center justify-center bg-brand text-bone"
+            >
+              <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="square">
+                <path d="M12 16V4M6 10l6-6 6 6M4 20h16" />
+              </svg>
+            </motion.span>
+            <span className="min-w-0 font-mono text-xs tracking-[0.09em] text-ink uppercase">
+              {file ? <span className="break-all">{file.name}</span> : 'Choose file'}
+            </span>
+          </label>
+          <Button type="submit" size="lg" disabled={!file || uploading}>
             {uploading ? 'Uploading…' : 'Upload resume'}
           </Button>
         </div>
         {file && !uploading && (
-          <p className="mt-3 text-sm text-ink-soft">
+          <motion.p initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-3 text-sm text-ink-soft">
             Ready to upload: <span className="font-medium text-ink">{file.name}</span> ({formatFileSize(file.size)})
-          </p>
+          </motion.p>
         )}
       </form>
 
       <div className="mt-4 space-y-3" aria-live="polite">
-        {uploading && <p role="status" className="text-sm text-ink-soft">Uploading and reading your resume. This can take a few seconds.</p>}
+        {uploading && (
+          <div>
+            <p role="status" className="text-sm text-ink-soft">Uploading and reading your resume. This can take a few seconds.</p>
+            <Working />
+          </div>
+        )}
         {success && <Alert tone="success">{success}</Alert>}
         {problem?.text && <Alert>{problem.text}</Alert>}
         {problem?.error &&
