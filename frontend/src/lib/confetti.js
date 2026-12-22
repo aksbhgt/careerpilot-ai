@@ -13,7 +13,12 @@ export async function celebrate({
     const confetti = mod?.default || mod
     if (typeof confetti !== 'function') return { fired: false, reason: 'missing' }
     const colors = ['#921830', '#e2677b', '#eee9e4', '#7a1023']
-    const base = { colors, disableForReducedMotion: true, zIndex: 9999 }
+    const base = {
+      colors,
+      disableForReducedMotion: true,
+      useWorker: false,
+      zIndex: 9999,
+    }
     const shot = (angle, originX) =>
       confetti({ ...base, particleCount: 55, angle, spread: 62, origin: { x: originX, y: 0.75 }, scalar: 0.9, ticks: 180 })
     shot(60, 0.1)
