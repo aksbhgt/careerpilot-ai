@@ -449,8 +449,8 @@ export default function Interview() {
       upsertSessionSummary(updated)
       setAnswer('')
       setNotice('Your answer has been evaluated and saved.')
-      const latest = (updated.answers || []).find((item) => item.index === nextQuestion.index)
-      if (updated.status === 'completed' || latest?.evaluation?.score >= 8) celebrate()
+      // Celebrate only after the answer was accepted and the updated session was loaded.
+      celebrate()
     } catch (err) {
       setError(getErrorMessage(err))
       // Refresh session state so UI reflects server truth after network/claim conflicts.
