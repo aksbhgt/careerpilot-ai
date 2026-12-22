@@ -2,6 +2,12 @@
 // `icon` is an SVG path (24x24 grid). Items without `card: true` stay out of the cards.
 export const dashboardNav = [
   {
+    to: '/',
+    label: 'Home',
+    end: true,
+    icon: 'M3 10.5 12 3l9 7.5V21h-6v-5h-6v5H3z',
+  },
+  {
     to: '/dashboard',
     label: 'Overview',
     end: true,

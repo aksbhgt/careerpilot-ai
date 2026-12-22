@@ -24,7 +24,7 @@ except ImportError:
     from test_resume_upload import AUTH, GOOD_DOCX, GOOD_PDF, MARKER, SAMPLE_LINES, make_client, make_pdf, post  # noqa: F401
 
 LIST_URL = "/api/resume"
-SUMMARY_KEYS = {"id", "file_type", "page_count", "status", "created_at"}
+SUMMARY_KEYS = {"id", "original_filename", "file_type", "page_count", "status", "created_at"}
 A = {**AUTH, "X-Test-User": "user-a"}
 B = {**AUTH, "X-Test-User": "user-b"}
 
@@ -178,6 +178,7 @@ class RPC:
             "id": str(uuid.uuid4()),
             "created_at": self.db.next_timestamp(),
             "user_id": user_id,
+            "original_filename": args["p_original_filename"],
             "file_type": args["p_file_type"],
             "page_count": args["p_page_count"],
             "resume_text": args["p_resume_text"],
@@ -225,8 +226,8 @@ class ReadableFakeDB:
             if query.operation == "select"
         ]
 
-def upload(client, who, data=GOOD_PDF):
-    response = post(client, data, headers=who)
+def upload(client, who, data=GOOD_PDF, name="resume.pdf"):
+    response = post(client, data, headers=who, name=name)
     assert response.status_code == 201, response.text
     return response.json()["id"]
 
@@ -281,10 +282,11 @@ def test_list_contains_only_my_resumes_newest_first(setup):
 
 def test_list_items_have_only_the_public_fields(setup):
     client, db = setup
-    upload(client, A)
+    upload(client, A, name="Sample_Candidate_Resume.pdf")
     response = client.get(LIST_URL, headers=A)
     item = response.json()["items"][0]
     assert set(item) == SUMMARY_KEYS
+    assert item["original_filename"] == "Sample_Candidate_Resume.pdf"
     assert item["file_type"] == "pdf" and item["page_count"] == 1 and item["status"] == "extracted"
     assert "user" not in response.text and "resume_text" not in response.text and "Asha Rao" not in response.text
 
@@ -478,6 +480,20 @@ def test_delete_resume_frees_storage_slot(setup):
 
     accepted = post(client, GOOD_PDF, headers=A)
     assert accepted.status_code == 201
+
+
+def test_delete_database_failure_returns_clear_error_and_keeps_resume(setup):
+    client, db = setup
+    run_id = upload(client, A)
+    db.fail = True
+
+    response = client.delete(f"{LIST_URL}/{run_id}", headers=A)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["message"] == (
+        "We couldn't delete your resume. Please try again."
+    )
+    assert any(row["id"] == run_id for row in db.rows)
 
 
 def test_premium_plan_allows_fifty_resumes(setup):

@@ -1,7 +1,6 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import Curtain from '../components/fx/Curtain'
-import CursorRing from '../components/fx/CursorRing'
 import Faq from '../components/landing/Faq'
 import Features from '../components/landing/Features'
 import FinalCta from '../components/landing/FinalCta'
@@ -21,7 +20,6 @@ export default function Landing() {
   return (
     <>
       <Curtain />
-      <CursorRing />
       <Hero />
       <HowItWorks />
       <Features />

@@ -113,6 +113,47 @@ export function getEmailVerificationState(user) {
   }
 }
 
+export const EMAIL_CHANGE_DISMISS_KEY_PREFIX = 'careerpilot.emailChange.dismissed'
+
+export function emailChangeDismissKey(userId, pendingEmail, sentAt) {
+  const uid = normalizeEmail(userId) || String(userId || '')
+  const email = normalizeEmail(pendingEmail).toLowerCase()
+  const at = String(sentAt || '')
+  if (!uid || !email) return null
+  return `${EMAIL_CHANGE_DISMISS_KEY_PREFIX}:${uid}:${email}:${at}`
+}
+
+export function isEmailChangeDismissed(storage, userId, pendingEmail, sentAt) {
+  const key = emailChangeDismissKey(userId, pendingEmail, sentAt)
+  if (!key || !storage) return false
+  try {
+    return storage.getItem(key) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function dismissEmailChange(storage, userId, pendingEmail, sentAt) {
+  const key = emailChangeDismissKey(userId, pendingEmail, sentAt)
+  if (!key || !storage) return false
+  try {
+    storage.setItem(key, '1')
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function clearDismissedEmailChange(storage, userId, pendingEmail, sentAt) {
+  const key = emailChangeDismissKey(userId, pendingEmail, sentAt)
+  if (!key || !storage) return
+  try {
+    storage.removeItem(key)
+  } catch {
+    // ignore
+  }
+}
+
 export function classifyEmailChangeVerifyResult(result) {
   if (!result || result.error) {
     return { status: 'error', user: null, session: null, error: result?.error ?? new Error('Verification failed') }

@@ -2,8 +2,11 @@ import { api } from '../../lib/api'
 import { useRef, useState } from 'react'
 import { useAuth } from '../../hooks/useAuth'
 import {
+  clearDismissedEmailChange,
+  dismissEmailChange,
   emailChangeErrorMessage,
   getEmailVerificationState,
+  isEmailChangeDismissed,
   normalizeOtp,
   OTP_MAX_LENGTH,
   runEmailChangeRequest,
@@ -105,6 +108,7 @@ const [welcomeEmailBusy, setWelcomeEmailBusy] = useState(false)
   const [verifySuccess, setVerifySuccess] = useState('')
   const [verifyNotice, setVerifyNotice] = useState('')
   const [refreshWarning, setRefreshWarning] = useState(false)
+  const [cancelBusy, setCancelBusy] = useState(false)
 
   const [currentOtp, setCurrentOtp] = useState('')
   const [newOtp, setNewOtp] = useState('')
@@ -116,7 +120,17 @@ const [welcomeEmailBusy, setWelcomeEmailBusy] = useState(false)
   const verifyInFlight = useRef(false)
 
   // Only treat an email as pending when Supabase returned it on user.new_email.
-  const pendingEmail = emailState.pendingEmail ?? returnedPendingEmail
+  // A locally dismissed pending request stays hidden only for the same pending email+request timestamp.
+  const serverPendingEmail = emailState.pendingEmail
+  const localDismissed =
+    Boolean(serverPendingEmail) &&
+    isEmailChangeDismissed(
+      typeof window !== 'undefined' ? window.localStorage : null,
+      user?.id,
+      serverPendingEmail,
+      emailState.emailChangeSentAt,
+    )
+  const pendingEmail = localDismissed ? null : (serverPendingEmail ?? returnedPendingEmail)
   const confirmed =
     confirmedState.forEmail === pendingEmail
       ? { current: confirmedState.current, next: confirmedState.next }
@@ -156,6 +170,16 @@ const [welcomeEmailBusy, setWelcomeEmailBusy] = useState(false)
     if (!outcome.ok) {
       setRequestError(outcome.validationError ?? emailChangeErrorMessage(outcome.error))
     } else {
+      // If the user previously dismissed a pending request for the same email, clear that dismissal
+      // only when a new request is explicitly made.
+      if (outcome.returnedPendingEmail) {
+        clearDismissedEmailChange(
+          typeof window !== 'undefined' ? window.localStorage : null,
+          user?.id,
+          outcome.returnedPendingEmail,
+          user?.email_change_sent_at ?? null,
+        )
+      }
       setReturnedPendingEmail(outcome.returnedPendingEmail)
       setConfirmedState({ forEmail: outcome.returnedPendingEmail, current: false, next: false })
       setCurrentOtp('')
@@ -185,6 +209,35 @@ const [welcomeEmailBusy, setWelcomeEmailBusy] = useState(false)
     setWelcomeEmailBusy(false)
   }
 }
+
+  function handleDismissPendingChange() {
+    if (cancelBusy || requestBusy || Boolean(verifyingStep)) return
+    const targetEmail = serverPendingEmail ?? returnedPendingEmail
+    if (!targetEmail) return
+    setCancelBusy(true)
+    try {
+      // Local-only dismissal: hides this pending request in this browser.
+      // It does NOT cancel a pending Supabase email-change request server-side.
+      if (serverPendingEmail) {
+        dismissEmailChange(
+          typeof window !== 'undefined' ? window.localStorage : null,
+          user?.id,
+          serverPendingEmail,
+          emailState.emailChangeSentAt,
+        )
+      }
+      setReturnedPendingEmail(null)
+      setCurrentOtp('')
+      setNewOtp('')
+      setStepErrors({ current: null, next: null })
+      setConfirmedState({ forEmail: null, current: false, next: false })
+      setVerifyNotice('')
+      setRequestError(null)
+      setRequestNotice('Pending email-change request hidden on this device. It was not cancelled on the server; if you still have the verification emails, they may remain valid until they expire.')
+    } finally {
+      setCancelBusy(false)
+    }
+  }
   async function handleVerify(step, targetEmail, token) {
     if (verifyInFlight.current || requestBusy || !targetEmail) return
 
@@ -348,14 +401,30 @@ const [welcomeEmailBusy, setWelcomeEmailBusy] = useState(false)
 
       {pendingEmail && currentEmailForAuth && (
         <div className="mt-6 border border-maroon/70 bg-maroon/15 p-5 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-bold text-ink">Confirm your pending email change</h3>
-            <StatusBadge tone="pending">Action required</StatusBadge>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-bold text-ink">Confirm your pending email change</h3>
+                <StatusBadge tone="pending">Action required</StatusBadge>
+              </div>
+              <p className="mt-2 text-sm text-ink-soft">
+                Enter the 6-digit code sent to each email address below. Your active email stays{' '}
+                <span className="break-all text-ink">{activeDisplayEmail}</span> until both steps are
+                confirmed. If you already confirmed one inbox, enter the remaining code to finish.
+              </p>
+            </div>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleDismissPendingChange}
+              disabled={cancelBusy || requestBusy || Boolean(verifyingStep)}
+              aria-label="Cancel email change"
+            >
+              {cancelBusy ? 'Cancelling…' : 'Cancel email change'}
+            </Button>
           </div>
-          <p className="mt-2 text-sm text-ink-soft">
-            Enter the 6-digit code sent to each email address below. Your active email stays{' '}
-            <span className="break-all text-ink">{activeDisplayEmail}</span> until both steps are
-            confirmed. If you already confirmed one inbox, enter the remaining code to finish.
+          <p className="mt-3 text-xs text-ink-soft">
+            Cancelling hides this pending request on this device. It does not cancel a pending Supabase email-change request.
           </p>
 
           <div className="mt-5 space-y-4">

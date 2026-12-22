@@ -28,9 +28,21 @@ def generate_questions(
     focus: str,
     count: int,
     resume_text: str | None = None,
+    interview_type: str | None = None,
+    difficulty: str = "balanced",
+    focus_areas: list[str] | None = None,
+    job_description: str | None = None,
 ) -> list[GeneratedQuestion]:
     system, user = build_generate_prompt(
-        role=role, level=level, focus=focus, count=count, resume_text=resume_text
+        role=role,
+        level=level,
+        focus=focus,
+        count=count,
+        resume_text=resume_text,
+        interview_type=interview_type,
+        difficulty=difficulty,
+        focus_areas=focus_areas,
+        job_description=job_description,
     )
     return client.generate_json(
         system=system,
@@ -49,9 +61,10 @@ def evaluate_answer(
     question: str,
     answer: str,
     hint: str | None = None,
+    category: str | None = None,
 ) -> AnswerEvaluation:
     system, user = build_evaluate_prompt(
-        role=role, question=question, answer=answer, hint=hint
+        role=role, question=question, answer=answer, hint=hint, category=category
     )
     return client.generate_json(
         system=system,

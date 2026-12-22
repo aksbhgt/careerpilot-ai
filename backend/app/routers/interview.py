@@ -21,6 +21,7 @@ from app.interview_store import (
     count_sessions,
     claim_answer,
     create_session,
+    delete_session,
     finalize_answer,
     get_session,
     list_sessions,
@@ -53,10 +54,17 @@ class CreateSessionRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     role: str
-    level: Literal["intern", "fresher", "junior"] = "fresher"
+    # Legacy value kept for compatibility; new UI also sends one of these mapped values.
+    level: Literal["intern", "fresher", "junior", "0_1_years", "1_3_years", "3_5_years", "5_plus_years"] = "fresher"
+    # Legacy focus kept for compatibility; interview_type is preferred.
     focus: Literal["technical", "hr", "mixed"] = "mixed"
-    count: int = Field(default=8, ge=5, le=10)
+    interview_type: Literal["technical", "hr", "behavioral", "mixed"] | None = None
+    difficulty: Literal["easy", "balanced", "challenging"] = "balanced"
+    count: int = Field(default=10, ge=5, le=15)
     resume_id: UUID | None = None
+    focus_areas: list[str] = Field(default_factory=list, max_length=8)
+    custom_focus: str | None = None
+    job_description: str | None = None
 
     @field_validator("role")
     @classmethod
@@ -66,12 +74,53 @@ class CreateSessionRequest(BaseModel):
             raise ValueError(f"Role must be 2 to {MAX_ROLE_CHARS} characters.")
         return value
 
+    @field_validator("focus_areas")
+    @classmethod
+    def _clean_focus_areas(cls, value: list[str]) -> list[str]:
+        cleaned = []
+        seen = set()
+        for item in value:
+            text = clean_text(str(item), 40)
+            if not text:
+                continue
+            key = text.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            cleaned.append(text)
+            if len(cleaned) >= 8:
+                break
+        return cleaned
+
+    @field_validator("custom_focus")
+    @classmethod
+    def _clean_custom_focus(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = clean_text(value, 121)
+        return value or None
+
+    @field_validator("job_description")
+    @classmethod
+    def _clean_job_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = clean_text(value, 3501)
+        if len(value) > 3500:
+            raise ValueError("Job description is too long.")
+        return value or None
+
 
 class SessionSummary(BaseModel):
     id: str
     role: str
     level: str | None
     focus: str | None
+    # Additive fields for upgraded setup (older sessions may return null/defaults).
+    experience_level: str | None = None
+    interview_type: str | None = None
+    difficulty: str | None = None
+    focus_areas: list[str] = Field(default_factory=list)
     status: str
     question_count: int | None
     overall_score: float | None
@@ -95,9 +144,24 @@ class AnswerView(BaseModel):
     answered_at: datetime | None = None
 
 
+class SessionReport(BaseModel):
+    overall_score: float | None = None
+    answered_count: int = 0
+    question_count: int = 0
+    completion_percent: int = 0
+    dimension_averages: dict[str, float] = Field(default_factory=dict)
+    strongest_areas: list[str] = Field(default_factory=list)
+    weakest_areas: list[str] = Field(default_factory=list)
+    questions_to_improve: list[dict] = Field(default_factory=list)
+    recommended_topics: list[str] = Field(default_factory=list)
+    next_steps: list[str] = Field(default_factory=list)
+    summary: str = ""
+
+
 class SessionDetail(SessionSummary):
     questions: list[QuestionView]
     answers: list[AnswerView]
+    report: SessionReport | None = None
 
 
 class SessionList(BaseModel):
@@ -148,12 +212,28 @@ def _database_problem(message: str) -> AppError:
     return _problem(503, "database_error", message)
 
 
+def _settings(row: dict) -> dict:
+    t = row.get("transcript")
+    if isinstance(t, dict) and isinstance(t.get("settings"), dict):
+        return t["settings"]
+    return {}
+
+
 def _summary(row: dict) -> SessionSummary:
+    settings = _settings(row)
+    focus_areas = settings.get("focus_areas")
+    if not isinstance(focus_areas, list):
+        focus_areas = []
+    focus_areas = [str(x) for x in focus_areas if isinstance(x, str) and x.strip()][:8]
     return SessionSummary(
         id=str(row["id"]),
         role=row["target_role"],
         level=row.get("level"),
         focus=row.get("focus"),
+        experience_level=settings.get("experience_level") or row.get("level"),
+        interview_type=settings.get("interview_type") or row.get("focus"),
+        difficulty=settings.get("difficulty") or "balanced",
+        focus_areas=focus_areas,
         status=row["status"],
         question_count=row.get("question_count"),
         overall_score=row.get("overall_score"),
@@ -203,23 +283,173 @@ def _questions(stored, answered: set[int]) -> list[QuestionView]:
     return views
 
 
+DIMENSION_LABELS = {
+    "technical_correctness": "Technical correctness",
+    "relevance": "Relevance",
+    "clarity_structure": "Clarity & structure",
+    "depth_understanding": "Depth of understanding",
+    "communication": "Communication",
+}
+
+
+def _build_report(row: dict, questions: list[QuestionView], answers: list[AnswerView]) -> SessionReport | None:
+    total = len(questions)
+    if total == 0:
+        return None
+    answered = [a for a in answers if a.evaluation is not None]
+    answered_count = len(answered)
+    completion_percent = int(round((answered_count / total) * 100)) if total else 0
+
+    dim_sums: dict[str, list[int]] = {k: [] for k in DIMENSION_LABELS}
+    weak_questions = []
+    recommended = []
+    seen_topics = set()
+
+    for ans in answered:
+        ev = ans.evaluation
+        q = next((qq for qq in questions if qq.index == ans.index), None)
+        qtext = q.text if q else f"Question {ans.index + 1}"
+        # collect dimensions; fallback to overall score when missing
+        dims = ev.dimension_scores or {}
+        for k in DIMENSION_LABELS:
+            if k in dims:
+                dim_sums[k].append(dims[k])
+            else:
+                # For HR questions, avoid using score as technical_correctness proxy if absent.
+                if k == "technical_correctness" and q and q.category == "hr":
+                    continue
+                dim_sums[k].append(ev.score)
+
+        if ev.score < 7:
+            weak_questions.append({
+                "index": ans.index,
+                "question": qtext,
+                "score": ev.score,
+                "category": q.category if q else None,
+            })
+        # recommended topics from missing concepts / gaps
+        for concept in (ev.missing_concepts or [])[:3] or (ev.gaps or [])[:2]:
+            key = concept.strip().casefold()
+            if not key or key in seen_topics:
+                continue
+            seen_topics.add(key)
+            recommended.append(concept.strip())
+        if ev.score < 7 and q:
+            topic = f"Practice {q.category} questions: {qtext[:70]}"
+            key = topic.casefold()
+            if key not in seen_topics:
+                seen_topics.add(key)
+                recommended.append(topic)
+
+    dimension_averages = {k: round(sum(v) / len(v), 1) for k, v in dim_sums.items() if v}
+    # strongest/weakest (based only on evaluated answers; no overlap)
+    sorted_dims = sorted(dimension_averages.items(), key=lambda kv: kv[1], reverse=True)
+    strongest = [DIMENSION_LABELS[k] for k, v in sorted_dims[:2] if v >= 7]
+    weakest = [DIMENSION_LABELS[k] for k, v in sorted(sorted_dims, key=lambda kv: kv[1]) if v < 8 and DIMENSION_LABELS[k] not in strongest][:2]
+
+    next_steps = []
+    if answered_count == 0:
+        next_steps = ["Start answering questions to get a personalized report."]
+    else:
+        if weakest:
+            next_steps.append(f"Focus on improving: {', '.join(weakest[:2])}.")
+        if weak_questions:
+            next_steps.append("Re-attempt the low-scoring questions using the suggested improved answers.")
+        if recommended:
+            next_steps.append("Revise the recommended topics and practice with a fresh session.")
+        if not next_steps:
+            next_steps.append("Great work. Try a harder difficulty or a different interview type.")
+
+    # overall score: use stored if present/completed, else compute only from answered evaluations
+    overall = row.get("overall_score")
+    if overall is None and answered_count > 0:
+        overall = round(sum(a.evaluation.score for a in answered) / answered_count, 1)
+
+    if answered_count == 0:
+        summary = "No answers submitted yet. Your report will appear after you submit an answer."
+    elif answered_count < total:
+        summary = "Progress report based on submitted answers only. Complete the session for a full report."
+    else:
+        summary = "Session complete. Review your strengths and focus areas below."
+
+    return SessionReport(
+        overall_score=overall,
+        answered_count=answered_count,
+        question_count=total,
+        completion_percent=completion_percent,
+        dimension_averages=dimension_averages,
+        strongest_areas=strongest,
+        weakest_areas=weakest,
+        questions_to_improve=weak_questions[:10],
+        recommended_topics=recommended[:8],
+        next_steps=next_steps[:5],
+        summary=summary,
+    )
+
+
 def _detail(row: dict) -> SessionDetail:
     answers = _answers(row.get("transcript"))
+    questions = _questions(row.get("questions"), {a.index for a in answers})
     return SessionDetail(
         **_summary(row).model_dump(),
-        questions=_questions(row.get("questions"), {a.index for a in answers}),
+        questions=questions,
         answers=answers,
+        report=_build_report(row, questions, answers),
     )
+
+
+def _legacy_level(value: str) -> str:
+    # DB column is constrained to legacy values; keep it compatible.
+    if value in {"intern", "fresher", "junior"}:
+        return value
+    # Map newer experience options to closest legacy bucket.
+    if value in {"0_1_years", "1_3_years", "3_5_years", "5_plus_years"}:
+        return "junior" if value != "0_1_years" else "fresher"
+    return "fresher"
+
+
+def _legacy_focus(interview_type: str) -> str:
+    # DB focus column is constrained to technical/hr/mixed.
+    if interview_type == "technical":
+        return "technical"
+    if interview_type in {"hr", "behavioral"}:
+        return "hr"
+    return "mixed"
+
+
+def _merged_focus_areas(body: CreateSessionRequest) -> list[str]:
+    areas = list(body.focus_areas)
+    if body.custom_focus:
+        custom = clean_text(body.custom_focus, 40)
+        if custom and all(custom.casefold() != a.casefold() for a in areas):
+            if len(areas) < 8:
+                areas.append(custom)
+    return areas
 
 
 def _generate_and_store(db, client: AiClient, user_id: str, body: CreateSessionRequest, resume_text):
     """Reserve quota, call the AI, store the session. Quota is returned on any failure."""
+    interview_type = body.interview_type or body.focus or "mixed"
+    focus_areas = _merged_focus_areas(body)
+    legacy_level = _legacy_level(body.level)
+    legacy_focus = _legacy_focus(interview_type)
+    settings = {
+        "experience_level": body.level,
+        "interview_type": interview_type,
+        "difficulty": body.difficulty,
+        "focus_areas": focus_areas,
+        "has_job_description": bool(body.job_description),
+    }
     with reserved(db, user_id, KIND_GENERATE):
         questions = generate_questions(
             client,
             role=body.role,
             level=body.level,
-            focus=body.focus,
+            focus=legacy_focus,
+            interview_type=interview_type,
+            difficulty=body.difficulty,
+            focus_areas=focus_areas,
+            job_description=body.job_description,
             count=body.count,
             resume_text=resume_text,
         )
@@ -227,14 +457,31 @@ def _generate_and_store(db, client: AiClient, user_id: str, body: CreateSessionR
             db,
             user_id,
             role=body.role,
-            level=body.level,
-            focus=body.focus,
+            level=legacy_level,
+            focus=legacy_focus,
             resume_id=str(body.resume_id) if body.resume_id else None,
             questions=[
                 {"text": q.text, "category": q.category, "difficulty": q.difficulty, "hint": q.hint}
                 for q in questions
             ],
+            transcript={"settings": settings, "answers": {}},
         )
+
+
+def _question_category(db, user_id: str, session_id: str, question_index: int) -> str | None:
+    try:
+        row = get_session(db, user_id, session_id)
+    except InterviewStoreError:
+        return None
+    if not row:
+        return None
+    questions = row.get("questions")
+    if not isinstance(questions, list) or question_index < 0 or question_index >= len(questions):
+        return None
+    q = questions[question_index]
+    if isinstance(q, dict) and q.get("category") in {"technical", "hr"}:
+        return q["category"]
+    return None
 
 
 def _evaluate_and_store(
@@ -249,6 +496,7 @@ def _evaluate_and_store(
 ):
     saved = False
     try:
+        category = claim.get("category") or _question_category(db, user_id, session_id, question_index)
         with reserved(db, user_id, KIND_EVALUATE):
             evaluation = evaluate_answer(
                 client,
@@ -256,6 +504,7 @@ def _evaluate_and_store(
                 question=claim["question"],
                 answer=answer,
                 hint=claim.get("hint"),
+                category=category,
             )
             result = finalize_answer(
                 db,
@@ -461,3 +710,33 @@ async def read_interview_session(
 
     response.headers["Cache-Control"] = _NO_STORE
     return _detail(row)
+
+
+@router.delete("/sessions/{session_id:uuid}")
+async def delete_interview_session(
+    session_id: UUID,
+    user: CurrentUserDep,
+    response: Response,
+    db=Depends(get_db),
+):
+    try:
+        row = await run_in_threadpool(get_session, db, user.id, str(session_id))
+    except InterviewStoreError:
+        raise _database_problem("We couldn't cancel your session. Please try again.") from None
+
+    if row is None:
+        raise _problem(404, "not_found", "Interview session not found.")
+
+    if row.get("status") == "completed":
+        raise _problem(409, "conflict", "Completed interview sessions can't be cancelled.")
+
+    try:
+        deleted = await run_in_threadpool(delete_session, db, user.id, str(session_id))
+    except InterviewStoreError:
+        raise _database_problem("We couldn't cancel your session. Please try again.") from None
+
+    if not deleted:
+        raise _problem(404, "not_found", "Interview session not found.")
+
+    response.headers["Cache-Control"] = _NO_STORE
+    return {"deleted": True, "id": str(session_id)}

@@ -48,6 +48,7 @@ def create_session(
     focus: str,
     resume_id: str | None,
     questions: list[dict],
+    transcript: dict | None = None,
 ) -> dict:
     """Atomically enforce the saved-session cap and insert the session.
 
@@ -56,18 +57,43 @@ def create_session(
     exceed the cap. Returns the stored summary row.
     """
     try:
-        result = db.rpc(
-            "create_interview_session_with_limit",
-            {
-                "p_user_id": user_id,
-                "p_target_role": role,
-                "p_level": level,
-                "p_focus": focus,
-                "p_resume_id": resume_id,
-                "p_question_count": len(questions),
-                "p_questions": questions,
-            },
-        ).execute()
+        payload = {
+            "p_user_id": user_id,
+            "p_target_role": role,
+            "p_level": level,
+            "p_focus": focus,
+            "p_resume_id": resume_id,
+            "p_question_count": len(questions),
+            "p_questions": questions,
+        }
+        # Backward compatible: only include transcript when provided; older SQL
+        # functions may not accept this arg, so fall back on signature mismatch.
+        if transcript is not None:
+            payload["p_transcript"] = transcript
+        try:
+            result = db.rpc("create_interview_session_with_limit", payload).execute()
+        except Exception:
+            if transcript is not None and "p_transcript" in payload:
+                # Fallback for deployments where RPC hasn't been updated.
+                payload.pop("p_transcript", None)
+                result = db.rpc("create_interview_session_with_limit", payload).execute()
+                # Best-effort: attach transcript metadata after create (same user-owned row).
+                data = result.data
+                if isinstance(data, list):
+                    data = data[0] if data else {}
+                if data.get("created") and data.get("row", {}).get("id"):
+                    try:
+                        db.table(TABLE).update({"transcript": transcript}).eq("id", data["row"]["id"]).eq("user_id", user_id).execute()
+                    except Exception:
+                        pass
+                # continue with normal processing below
+                if isinstance(data, list):
+                    data = data[0] if data else {}
+                if not data.get("created"):
+                    raise SessionLimitReached(int(data.get("limit", SESSION_LIMITS["free"])))
+                stored = data["row"]
+                return {key: stored.get(key) for key in SUMMARY_COLUMNS.split(",")}
+            raise
         data = result.data
         if isinstance(data, list):
             data = data[0] if data else {}
@@ -184,3 +210,17 @@ def release_answer_claim(
     except Exception:
         # The database claim expires automatically and can then be recovered.
         pass
+
+def delete_session(db, user_id: str, session_id: str) -> bool:
+    """Delete one user-owned session. Returns True when a row was deleted."""
+    try:
+        result = (
+            db.table(TABLE)
+            .delete()
+            .eq("id", session_id)
+            .eq("user_id", user_id)
+            .execute()
+        )
+        return bool(result.data)
+    except Exception:
+        raise InterviewStoreError from None

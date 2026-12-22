@@ -1,11 +1,14 @@
 
 -- Phase 4.3: atomically enforce per-user resume storage limits.
 
+drop function if exists public.create_resume_run_with_limit(uuid, text, integer, text);
+
 create or replace function public.create_resume_run_with_limit(
   p_user_id uuid,
   p_file_type text,
   p_page_count integer,
-  p_resume_text text
+  p_resume_text text,
+  p_original_filename text
 )
 returns jsonb
 language plpgsql
@@ -47,10 +50,10 @@ begin
   end if;
 
   insert into public.resume_runs (
-    user_id, file_type, page_count, status, resume_text
+    user_id, original_filename, file_type, page_count, status, resume_text
   )
   values (
-    p_user_id, p_file_type, p_page_count, 'extracted', p_resume_text
+    p_user_id, p_original_filename, p_file_type, p_page_count, 'extracted', p_resume_text
   )
   returning id into v_resume_id;
 
@@ -63,8 +66,8 @@ end;
 $$;
 
 -- Only the backend service-role client may call this function.
-revoke all on function public.create_resume_run_with_limit(uuid, text, integer, text)
+revoke all on function public.create_resume_run_with_limit(uuid, text, integer, text, text)
   from public, anon, authenticated;
 
-grant execute on function public.create_resume_run_with_limit(uuid, text, integer, text)
+grant execute on function public.create_resume_run_with_limit(uuid, text, integer, text, text)
   to service_role;

@@ -39,8 +39,11 @@ export default function AuthProvider({ children }) {
       signOut: (options) => supabase.auth.signOut(options),
       resendConfirmation: (email) =>
         supabase.auth.resend({ type: 'signup', email, options: { emailRedirectTo: callbackUrl() } }),
+      resendSignupOtp: (email) => supabase.auth.resend({ type: 'signup', email }),
+      verifySignupOtp: ({ email, token }) =>
+        supabase.auth.verifyOtp({ email, token, type: 'signup' }),
       requestPasswordReset: (email) =>
-  supabase.auth.resetPasswordForEmail(email, { redirectTo: resetUrl() }),
+        supabase.auth.resetPasswordForEmail(email, { redirectTo: resetUrl() }),
 
       updatePassword: async (password) => {
         const result = await supabase.auth.updateUser({ password })

@@ -419,9 +419,12 @@ def test_every_endpoint_requires_authentication(env, api, method, path):
     {}, {"role": ""}, {"role": "a"}, {"role": "   "}, {"role": "​​​"},
     {"role": "x" * 101}, {"role": 5},
     {"role": "Analyst", "level": "senior"}, {"role": "Analyst", "focus": "poetry"},
-    {"role": "Analyst", "count": 4}, {"role": "Analyst", "count": 11},
+    {"role": "Analyst", "count": 4}, {"role": "Analyst", "count": 16},
     {"role": "Analyst", "count": "many"}, {"role": "Analyst", "count": None},
     {"role": "Analyst", "resume_id": "not-a-uuid"},
+    {"role": "Analyst", "interview_type": "weird"},
+    {"role": "Analyst", "difficulty": "impossible"},
+    {"role": "Analyst", "job_description": "x" * 3501},
 ])
 def test_invalid_input_is_rejected_before_any_cost(env, api, body):
     response = api("POST", "/api/interview/sessions", USER_A, body)
@@ -471,12 +474,23 @@ def test_role_is_cleaned_before_it_is_stored_and_sent(env, api):
 def test_ai_is_asked_for_the_requested_shape(env, api):
     create(api, level="junior", focus="hr", count=7)
     prompt = env.ai.calls[0]["user"]
-    assert "exactly 7 questions" in prompt and "junior" in prompt and "hr" in prompt
+    assert "exactly 7" in prompt.lower()
+    assert "junior" in prompt.lower()
+    assert "hr" in prompt.lower()
+    # new structured prompt includes interview type/difficulty/focus areas
+    assert "interview type" in prompt.lower()
+    assert "difficulty" in prompt.lower()
 
 
 def test_default_options(env, api):
     body = create(api).json()
-    assert (body["level"], body["focus"], body["question_count"]) == ("fresher", "mixed", 8)
+    # defaults: fresher, mixed, 10 questions (balanced interview)
+    assert body["level"] == "fresher"
+    assert body["focus"] == "mixed"
+    assert body["question_count"] == 10
+    assert body["difficulty"] == "balanced"
+    assert body["interview_type"] == "mixed"
+
 
 
 def test_create_reserves_exactly_one_generation_unit(env, api):

@@ -4,6 +4,7 @@ create table public.profiles (
   id          uuid primary key references auth.users(id) on delete cascade,
   full_name   text,
   course      text,                                  -- BCA, BTech, etc. (free text from a dropdown)
+  interested_job_role text,
   plan        text not null default 'free' check (plan in ('free', 'premium')),
   created_at  timestamptz not null default now()
 );
@@ -11,6 +12,7 @@ create table public.profiles (
 create table public.resume_runs (
   id            uuid primary key default gen_random_uuid(),
   user_id       uuid not null references auth.users(id) on delete cascade,
+  original_filename text,
   target_role   text,
   resume_text   text not null,
   content_hash  text,                                -- sha256 of text+role, added during analysis
@@ -96,7 +98,7 @@ revoke all on public.profiles, public.resume_runs, public.interview_sessions, pu
   from anon, authenticated;
 
 grant select on public.profiles to authenticated;
-grant update (full_name, course) on public.profiles to authenticated;   -- NOT plan
+grant update (full_name, course, interested_job_role) on public.profiles to authenticated;   -- NOT plan
 grant select, delete on public.resume_runs, public.interview_sessions to authenticated;
 
 grant all on public.profiles, public.resume_runs, public.interview_sessions, public.usage_log
