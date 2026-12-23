@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from app.ai.client import AiClient, AiError
 from app.ai.deps import get_ai_client
 from app.ai.interview import evaluate_answer, generate_questions
+from app.ai.metrics import log_perf, ms, now
 from app.ai.prompts import MAX_ANSWER_CHARS, MAX_ROLE_CHARS, PromptInputError, clean_text
 from app.ai.schemas import AnswerEvaluation
 from app.auth import CurrentUserDep
@@ -440,7 +441,13 @@ def _generate_and_store(db, client: AiClient, user_id: str, body: CreateSessionR
         "focus_areas": focus_areas,
         "has_job_description": bool(body.job_description),
     }
+    quota_ms = 0
+    ai_ms = 0
+    save_ms = 0
+    t_quota = now()
     with reserved(db, user_id, KIND_GENERATE):
+        quota_ms = ms(t_quota)
+        t_ai = now()
         questions = generate_questions(
             client,
             role=body.role,
@@ -453,7 +460,9 @@ def _generate_and_store(db, client: AiClient, user_id: str, body: CreateSessionR
             count=body.count,
             resume_text=resume_text,
         )
-        return create_session(
+        ai_ms = ms(t_ai)
+        t_save = now()
+        row = create_session(
             db,
             user_id,
             role=body.role,
@@ -466,6 +475,8 @@ def _generate_and_store(db, client: AiClient, user_id: str, body: CreateSessionR
             ],
             transcript={"settings": settings, "answers": {}},
         )
+        save_ms = ms(t_save)
+        return row, {"quota_ms": quota_ms, "ai_ms": ai_ms, "save_ms": save_ms}
 
 
 def _question_category(db, user_id: str, session_id: str, question_index: int) -> str | None:
@@ -495,9 +506,18 @@ def _evaluate_and_store(
     answer: str,
 ):
     saved = False
+    quota_ms = 0
+    ai_ms = 0
+    save_ms = 0
+    category_lookup_ms = 0
     try:
+        t_cat = now()
         category = claim.get("category") or _question_category(db, user_id, session_id, question_index)
+        category_lookup_ms = ms(t_cat)
+        t_quota = now()
         with reserved(db, user_id, KIND_EVALUATE):
+            quota_ms = ms(t_quota)
+            t_ai = now()
             evaluation = evaluate_answer(
                 client,
                 role=claim["role"],
@@ -506,6 +526,8 @@ def _evaluate_and_store(
                 hint=claim.get("hint"),
                 category=category,
             )
+            ai_ms = ms(t_ai)
+            t_save = now()
             result = finalize_answer(
                 db,
                 user_id,
@@ -515,10 +537,16 @@ def _evaluate_and_store(
                 answer,
                 evaluation.model_dump(),
             )
+            save_ms = ms(t_save)
             if result.get("status") != "saved":
                 raise AnswerSubmissionConflict(result.get("status", "conflict"))
             saved = True
-            return evaluation, result
+            return evaluation, result, {
+                "quota_ms": quota_ms,
+                "ai_ms": ai_ms,
+                "save_ms": save_ms,
+                "preprocess_ms": category_lookup_ms,
+            }
     finally:
         if not saved:
             release_answer_claim(
@@ -576,33 +604,66 @@ async def create_interview_session(
     db=Depends(get_db),
     client: AiClient = Depends(get_ai_client),
 ):
+    started = now()
+    precheck_ms = 0
+    quota_ms = 0
+    ai_ms = 0
+    save_ms = 0
+    outcome = "failure"
+    error_code = None
     try:
-        resume_text = await run_in_threadpool(
-            _check_capacity_and_resume, db, user.id, body.resume_id
-        )
-    except (InterviewStoreError, ResumeStoreError):
-        raise _database_problem("We couldn't start your session. Please try again.") from None
+        t_precheck = now()
+        try:
+            resume_text = await run_in_threadpool(
+                _check_capacity_and_resume, db, user.id, body.resume_id
+            )
+        except (InterviewStoreError, ResumeStoreError):
+            raise _database_problem("We couldn't start your session. Please try again.") from None
+        precheck_ms = ms(t_precheck)
 
-    try:
-        row = await run_in_threadpool(
-            _generate_and_store, db, client, user.id, body, resume_text
-        )
-    except DailyLimitReached as error:
-        raise limit_problem(error) from None
-    except UsageStoreError:
-        raise usage_problem() from None
-    except AiError as error:
-        raise error.to_app_error() from None
-    except PromptInputError:
-        raise _problem(422, "validation_error", "Invalid request") from None
-    except SessionLimitReached as error:
-        raise _session_limit_problem(error.limit) from None
-    except InterviewStoreError:
-        raise _database_problem("We couldn't save your session. Please try again.") from None
+        try:
+            row, timings = await run_in_threadpool(
+                _generate_and_store, db, client, user.id, body, resume_text
+            )
+            quota_ms = timings.get("quota_ms", 0)
+            ai_ms = timings.get("ai_ms", 0)
+            save_ms = timings.get("save_ms", 0)
+        except DailyLimitReached as error:
+            raise limit_problem(error) from None
+        except UsageStoreError:
+            raise usage_problem() from None
+        except AiError as error:
+            raise error.to_app_error() from None
+        except PromptInputError:
+            raise _problem(422, "validation_error", "Invalid request") from None
+        except SessionLimitReached as error:
+            raise _session_limit_problem(error.limit) from None
+        except InterviewStoreError:
+            raise _database_problem("We couldn't save your session. Please try again.") from None
 
-    log.info("Interview session created: id=%s", row["id"])
-    response.headers["Cache-Control"] = _NO_STORE
-    return _summary(row)
+        log.info("Interview session created: id=%s", row["id"])
+        response.headers["Cache-Control"] = _NO_STORE
+        outcome = "success"
+        return _summary(row)
+    except AppError as error:
+        error_code = error.code
+        raise
+    except Exception:
+        error_code = "unexpected"
+        raise
+    finally:
+        log_perf(
+            "ai.feature",
+            feature="interview_generate",
+            operation="endpoint",
+            outcome=outcome,
+            total_ms=ms(started),
+            fetch_ms=precheck_ms,
+            quota_ms=quota_ms,
+            ai_ms=ai_ms,
+            save_ms=save_ms,
+            error_code=error_code,
+        )
 
 
 @router.post(
@@ -617,64 +678,100 @@ async def submit_interview_answer(
     db=Depends(get_db),
     client: AiClient = Depends(get_ai_client),
 ):
+    started = now()
+    claim_ms = 0
+    quota_ms = 0
+    ai_ms = 0
+    save_ms = 0
+    preprocess_ms = 0
+    outcome = "failure"
+    error_code = None
     claim_token = str(uuid4())
     session_id_text = str(session_id)
 
     try:
-        claim = await run_in_threadpool(
-            claim_answer,
-            db,
-            user.id,
-            session_id_text,
-            body.question_index,
-            claim_token,
+        t_claim = now()
+        try:
+            claim = await run_in_threadpool(
+                claim_answer,
+                db,
+                user.id,
+                session_id_text,
+                body.question_index,
+                claim_token,
+            )
+        except InterviewStoreError:
+            raise _database_problem("We couldn't submit your answer. Please try again.") from None
+        claim_ms = ms(t_claim)
+
+        if claim.get("status") == "invalid_session_data":
+            raise _database_problem(
+                "This interview session contains invalid data. Please contact support."
+            )
+
+        if claim.get("status") != "claimed":
+            raise _answer_conflict_problem(claim.get("status", "conflict"))
+
+        try:
+            evaluation, result, timings = await run_in_threadpool(
+                _evaluate_and_store,
+                db,
+                client,
+                user.id,
+                session_id_text,
+                body.question_index,
+                claim_token,
+                claim,
+                body.answer,
+            )
+            quota_ms = timings.get("quota_ms", 0)
+            ai_ms = timings.get("ai_ms", 0)
+            save_ms = timings.get("save_ms", 0)
+            preprocess_ms = timings.get("preprocess_ms", 0)
+        except DailyLimitReached as error:
+            raise limit_problem(error) from None
+        except UsageStoreError:
+            raise usage_problem() from None
+        except AiError as error:
+            raise error.to_app_error() from None
+        except PromptInputError:
+            raise _problem(422, "validation_error", "Invalid answer.") from None
+        except InterviewStoreError:
+            raise _database_problem("We couldn't save your evaluation. Please try again.") from None
+        except AnswerSubmissionConflict as error:
+            raise _answer_conflict_problem(error.status) from None
+
+        response.headers["Cache-Control"] = _NO_STORE
+        outcome = "success"
+        return AnswerSubmissionResponse(
+            index=body.question_index,
+            answer=body.answer,
+            evaluation=evaluation,
+            status="completed" if result["completed"] else "in_progress",
+            answered_count=result["answered_count"],
+            question_count=result["question_count"],
+            overall_score=result["overall_score"],
         )
-    except InterviewStoreError:
-        raise _database_problem("We couldn't submit your answer. Please try again.") from None
-
-    if claim.get("status") == "invalid_session_data":
-        raise _database_problem(
-            "This interview session contains invalid data. Please contact support."
+    except AppError as error:
+        error_code = error.code
+        raise
+    except Exception:
+        error_code = "unexpected"
+        raise
+    finally:
+        log_perf(
+            "ai.feature",
+            feature="interview_evaluate",
+            operation="endpoint",
+            outcome=outcome,
+            total_ms=ms(started),
+            fetch_ms=claim_ms,
+            preprocess_ms=preprocess_ms,
+            quota_ms=quota_ms,
+            ai_ms=ai_ms,
+            save_ms=save_ms,
+            error_code=error_code,
         )
-
-    if claim.get("status") != "claimed":
-        raise _answer_conflict_problem(claim.get("status", "conflict"))
-
-    try:
-        evaluation, result = await run_in_threadpool(
-            _evaluate_and_store,
-            db,
-            client,
-            user.id,
-            session_id_text,
-            body.question_index,
-            claim_token,
-            claim,
-            body.answer,
-        )
-    except DailyLimitReached as error:
-        raise limit_problem(error) from None
-    except UsageStoreError:
-        raise usage_problem() from None
-    except AiError as error:
-        raise error.to_app_error() from None
-    except PromptInputError:
-        raise _problem(422, "validation_error", "Invalid answer.") from None
-    except InterviewStoreError:
-        raise _database_problem("We couldn't save your evaluation. Please try again.") from None
-    except AnswerSubmissionConflict as error:
-        raise _answer_conflict_problem(error.status) from None
-
-    response.headers["Cache-Control"] = _NO_STORE
-    return AnswerSubmissionResponse(
-        index=body.question_index,
-        answer=body.answer,
-        evaluation=evaluation,
-        status="completed" if result["completed"] else "in_progress",
-        answered_count=result["answered_count"],
-        question_count=result["question_count"],
-        overall_score=result["overall_score"],
-    )
 
 
 @router.get("/sessions", response_model=SessionList)

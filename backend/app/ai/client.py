@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from app.errors import AppError
 from app.ai.budget import BudgetExhausted, BudgetUnavailable, estimate_reserved_tokens
+from app.ai.metrics import log_perf, ms, now
 
 log = logging.getLogger(__name__)
 T = TypeVar("T")
@@ -126,45 +127,89 @@ class AiClient:
             return min(float(retry_after), MAX_RETRY_AFTER_S)
         return 1.0 + random.random()
 
-    def _post(self, url: str, headers: dict, body: dict, max_output_tokens: int) -> dict:
+    def _post(self, url: str, headers: dict, body: dict, max_output_tokens: int, meta_out: dict | None = None) -> tuple[dict, dict]:
         started = time.monotonic()
+        provider_started = now()
+        attempts = 0
+        budget_reserve_ms = None
+        provider_http_ms = 0
+        retry_backoff_ms = 0
+        budget_reconcile_ms = None
+        usage_input_tokens = None
+        usage_output_tokens = None
+        usage_total_tokens = None
+        meta_out = meta_out if isinstance(meta_out, dict) else {}
+
+        def _set_meta():
+            meta_out.clear()
+            meta_out.update({
+                "provider_ms": ms(provider_started),
+                "budget_reserve_ms": budget_reserve_ms,
+                "provider_http_ms": provider_http_ms,
+                "retry_backoff_ms": retry_backoff_ms,
+                "budget_reconcile_ms": budget_reconcile_ms,
+                "attempts": attempts,
+                "retries": max(0, attempts - 1),
+                "input_tokens": usage_input_tokens,
+                "output_tokens": usage_output_tokens,
+                "total_tokens": usage_total_tokens,
+            })
+
         with httpx.Client(timeout=self._timeout_s, transport=self._transport) as http:
             for attempt in range(MAX_RETRIES + 1):
                 reservation = None
                 if self._token_budget is not None:
+                    t_reserve = now()
                     try:
                         estimate = estimate_reserved_tokens(body, max_output_tokens)
                         reservation = self._token_budget.reserve(estimate)
+                        budget_reserve_ms = (budget_reserve_ms or 0) + ms(t_reserve)
                     except BudgetExhausted:
+                        budget_reserve_ms = (budget_reserve_ms or 0) + ms(t_reserve)
+                        _set_meta()
                         raise AiError("ai_budget_exhausted", "daily_budget") from None
                     except BudgetUnavailable:
+                        budget_reserve_ms = (budget_reserve_ms or 0) + ms(t_reserve)
+                        _set_meta()
                         raise AiError("ai_budget_unavailable", "budget_backend") from None
 
                 can_retry = (
                     attempt < MAX_RETRIES
                     and time.monotonic() - started < self._timeout_s
                 )
+                attempts += 1
+                t_http = now()
                 try:
                     response = http.post(url, headers=headers, json=body)
+                    provider_http_ms += ms(t_http)
                 except httpx.TimeoutException:
+                    provider_http_ms += ms(t_http)
+                    _set_meta()
                     log.warning("AI request failed: reason=timeout")
                     raise AiError("ai_unavailable", "timeout") from None
                 except httpx.HTTPError:
+                    provider_http_ms += ms(t_http)
                     log.warning("AI request failed: reason=network attempt=%d", attempt + 1)
                     if can_retry:
+                        t_sleep = now()
                         self._sleep(self._backoff(None))
+                        retry_backoff_ms += ms(t_sleep)
                         continue
+                    _set_meta()
                     raise AiError("ai_unavailable", "network") from None
 
                 status = response.status_code
                 if status == 200:
                     if len(response.content) > MAX_RESPONSE_BYTES:
+                        _set_meta()
                         raise bad_output("too_large")
                     try:
                         data = response.json()
                     except ValueError:
+                        _set_meta()
                         raise bad_output("body_not_json") from None
                     if not isinstance(data, dict):
+                        _set_meta()
                         raise bad_output("body_not_object")
 
                     if reservation is not None:
@@ -176,26 +221,50 @@ class AiClient:
                             actual_tokens = None
 
                         if isinstance(actual_tokens, int) and not isinstance(actual_tokens, bool) and actual_tokens > 0:
+                            usage_total_tokens = actual_tokens
+                            t_reconcile = now()
                             try:
                                 self._token_budget.reconcile(reservation, actual_tokens)
                             except BudgetUnavailable:
                                 log.warning("AI token budget reconciliation outcome uncertain; request completed")
-                    return data
+                            finally:
+                                budget_reconcile_ms = (budget_reconcile_ms or 0) + ms(t_reconcile)
+
+                    # Best-effort token usage metadata (no prompt/content).
+                    usage = data.get("usageMetadata")
+                    if isinstance(usage, dict):
+                        in_tok = usage.get("promptTokenCount")
+                        out_tok = usage.get("candidatesTokenCount")
+                        total_tok = usage.get("totalTokenCount")
+                        if isinstance(in_tok, int) and not isinstance(in_tok, bool) and in_tok >= 0:
+                            usage_input_tokens = in_tok
+                        if isinstance(out_tok, int) and not isinstance(out_tok, bool) and out_tok >= 0:
+                            usage_output_tokens = out_tok
+                        if isinstance(total_tok, int) and not isinstance(total_tok, bool) and total_tok > 0:
+                            usage_total_tokens = total_tok
+
+                    _set_meta()
+                    return data, dict(meta_out)
 
                 if status in RETRY_STATUSES and can_retry:
                     log.warning("AI request failed: reason=http_%d attempt=%d", status, attempt + 1)
+                    t_sleep = now()
                     self._sleep(self._backoff(response.headers.get("retry-after")))
+                    retry_backoff_ms += ms(t_sleep)
                     continue
 
                 if status == 429:
+                    _set_meta()
                     log.warning("AI rate limited: reason=http_429")
                     raise AiError("ai_rate_limited", "http_429")
+                _set_meta()
                 if status in (400, 401, 402, 403, 404):
                     # Our configuration (key, model, billing, region), not the user's input.
                     log.error("AI provider rejected the request: reason=http_%d", status)
                 else:
                     log.warning("AI request failed: reason=http_%d", status)
                 raise AiError("ai_unavailable", f"http_{status}")
+        _set_meta()
         raise AiError("ai_unavailable", "exhausted")  # pragma: no cover
 
     def generate_json(
@@ -207,14 +276,52 @@ class AiClient:
         parse: Callable[[dict], T],
         temperature: float = 0.4,
         max_output_tokens: int = 2048,
+        feature: str | None = None,
+        operation: str | None = None,
     ) -> T:
+        started = now()
+        queue_started = now()
+        provider_meta: dict = {}
+        queue_ms = 0
+        parse_validate_ms = 0
+        success = False
+        failure_reason = None
+
+        def _log(outcome: str):
+            log_perf(
+                "ai.request",
+                feature=feature,
+                operation=operation or "generate_json",
+                outcome=outcome,
+                queue_ms=queue_ms,
+                budget_reserve_ms=provider_meta.get("budget_reserve_ms"),
+                provider_http_ms=provider_meta.get("provider_http_ms"),
+                retry_backoff_ms=provider_meta.get("retry_backoff_ms"),
+                budget_reconcile_ms=provider_meta.get("budget_reconcile_ms"),
+                provider_ms=provider_meta.get("provider_ms"),
+                parse_validate_ms=parse_validate_ms,
+                total_ms=ms(started),
+                attempts=provider_meta.get("attempts"),
+                retries=provider_meta.get("retries"),
+                input_tokens=provider_meta.get("input_tokens"),
+                output_tokens=provider_meta.get("output_tokens"),
+                total_tokens=provider_meta.get("total_tokens"),
+                failure_reason=failure_reason,
+            )
+
         if not self._configured():
             log.error("AI provider is not configured (API key / model)")
+            failure_reason = "not_configured"
+            _log("failure")
             raise AiError("ai_unavailable", "not_configured")
 
         if not self._slots.acquire(timeout=QUEUE_WAIT_S):
+            queue_ms = ms(queue_started)
             log.warning("AI concurrency limit reached")
+            failure_reason = "queue_full"
+            _log("failure")
             raise AiError("ai_busy", "queue_full")
+        queue_ms = ms(queue_started)
         try:
             url, headers, body = self._adapter.build_request(
                 api_key=self._api_key,
@@ -225,12 +332,33 @@ class AiClient:
                 temperature=temperature,
                 max_output_tokens=max_output_tokens,
             )
-            data = self._post(url, headers, body, max_output_tokens)
+            data, provider_meta = self._post(url, headers, body, max_output_tokens, provider_meta)
+        except AiError as error:
+            failure_reason = error.reason or error.code
+            _log("failure")
+            raise
+        except Exception:
+            failure_reason = "unexpected"
+            _log("failure")
+            raise
         finally:
             self._slots.release()
 
-        value = _load_json(self._adapter.extract_text(data))
+        parse_started = now()
         try:
-            return parse(value)
+            value = _load_json(self._adapter.extract_text(data))
+            result = parse(value)
+            parse_validate_ms = ms(parse_started)
+            success = True
+            _log("success")
+            return result
+        except AiError as error:
+            parse_validate_ms = ms(parse_started)
+            failure_reason = error.reason or error.code
+            _log("failure")
+            raise
         except (ValidationError, ValueError, TypeError):
+            parse_validate_ms = ms(parse_started)
+            failure_reason = "schema"
+            _log("failure")
             raise bad_output("schema") from None

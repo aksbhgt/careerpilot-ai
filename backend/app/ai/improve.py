@@ -26,4 +26,6 @@ def improve_resume(
         parse=parse_improved_resume,
         temperature=0.2,
         max_output_tokens=4096,
+        feature="resume_improve",
+        operation="generate_resume_improvement",
     )

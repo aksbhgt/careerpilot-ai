@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from app.ai.client import AiClient, AiError
 from app.ai.deps import get_ai_client
 from app.ai.document_type import validate_resume_document
+from app.ai.metrics import log_perf, ms, now
 from app.ai.prompts import MAX_ROLE_CHARS, PromptInputError, clean_text
 from app.ai.resume import analyze_resume
 from app.ai.improve import improve_resume
@@ -221,17 +222,26 @@ async def list_resumes(
 def _analyze_and_store(
     db, client: AiClient, user_id: str, resume_id: str,
     role: str, resume_text: str,
-) -> ResumeAnalysis:
+) -> tuple[ResumeAnalysis, dict]:
+    quota_ms = 0
+    ai_ms = 0
+    save_ms = 0
+    t_quota = now()
     with reserved(db, user_id, KIND_ANALYZE):
+        quota_ms = ms(t_quota)
+        t_ai = now()
         analysis = analyze_resume(
             client, role=role, resume_text=resume_text
         )
+        ai_ms = ms(t_ai)
+        t_save = now()
         saved = save_resume_analysis(
             db, user_id, resume_id, role, analysis
         )
+        save_ms = ms(t_save)
         if not saved:
             raise ResumeStoreError
-        return analysis
+        return analysis, {"quota_ms": quota_ms, "ai_ms": ai_ms, "save_ms": save_ms}
 
 
 @router.post(
@@ -246,74 +256,120 @@ async def analyze_saved_resume(
     db=Depends(get_db),
     client: AiClient = Depends(get_ai_client),
 ):
-    # Verify ownership before reserving quota or calling the AI provider.
+    started = now()
+    fetch_ms = 0
+    validate_ms = 0
+    quota_ms = 0
+    ai_ms = 0
+    save_ms = 0
+    outcome = "failure"
+    error_code = None
     try:
-        resume = await run_in_threadpool(
-            get_resume_run, db, user.id, str(resume_id), True
+        # Verify ownership before reserving quota or calling the AI provider.
+        t_fetch = now()
+        try:
+            resume = await run_in_threadpool(
+                get_resume_run, db, user.id, str(resume_id), True
+            )
+        except ResumeStoreError:
+            raise _database_problem(
+                "We couldn't load your resume. Please try again."
+            ) from None
+        fetch_ms = ms(t_fetch)
+
+        if resume is None:
+            raise _problem(404, "not_found", "Resume not found.")
+
+        t_validate = now()
+        document_check = validate_resume_document(resume["resume_text"])
+        validate_ms = ms(t_validate)
+        if not document_check.is_resume:
+            raise _problem(
+                422,
+                "invalid_document",
+                "This file doesn't appear to be a resume or CV. Upload a resume that includes your education, skills, projects, or work experience.",
+            )
+
+        try:
+            analysis, timings = await run_in_threadpool(
+                _analyze_and_store,
+                db, client, user.id, str(resume_id),
+                body.role, resume["resume_text"],
+            )
+            quota_ms = timings.get("quota_ms", 0)
+            ai_ms = timings.get("ai_ms", 0)
+            save_ms = timings.get("save_ms", 0)
+        except DailyLimitReached as error:
+            raise limit_problem(error) from None
+        except UsageStoreError:
+            raise usage_problem() from None
+        except AiError as error:
+            raise error.to_app_error() from None
+        except PromptInputError:
+            raise _problem(
+                422, "invalid_input", "The resume or target role could not be analysed."
+            ) from None
+        except ResumeStoreError:
+            raise _database_problem(
+                "We couldn't save your analysis. Please try again."
+            ) from None
+
+        response.headers["Cache-Control"] = _NO_STORE
+        outcome = "success"
+        return ResumeAnalysisResponse(
+            id=str(resume_id),
+            status="analyzed",
+            target_role=body.role,
+            ats_score=analysis.ats_score,
+            analysis=analysis,
         )
-    except ResumeStoreError:
-        raise _database_problem(
-            "We couldn't load your resume. Please try again."
-        ) from None
-
-    if resume is None:
-        raise _problem(404, "not_found", "Resume not found.")
-
-    document_check = validate_resume_document(resume["resume_text"])
-    if not document_check.is_resume:
-        raise _problem(
-            422,
-            "invalid_document",
-            "This file doesn't appear to be a resume or CV. Upload a resume that includes your education, skills, projects, or work experience.",
+    except AppError as error:
+        error_code = error.code
+        raise
+    except Exception:
+        error_code = "unexpected"
+        raise
+    finally:
+        log_perf(
+            "ai.feature",
+            feature="resume_analyze",
+            operation="endpoint",
+            outcome=outcome,
+            total_ms=ms(started),
+            fetch_ms=fetch_ms,
+            preprocess_ms=validate_ms,
+            quota_ms=quota_ms,
+            ai_ms=ai_ms,
+            save_ms=save_ms,
+            error_code=error_code,
         )
-
-    try:
-        analysis = await run_in_threadpool(
-            _analyze_and_store,
-            db, client, user.id, str(resume_id),
-            body.role, resume["resume_text"],
-        )
-    except DailyLimitReached as error:
-        raise limit_problem(error) from None
-    except UsageStoreError:
-        raise usage_problem() from None
-    except AiError as error:
-        raise error.to_app_error() from None
-    except PromptInputError:
-        raise _problem(
-            422, "invalid_input", "The resume or target role could not be analysed."
-        ) from None
-    except ResumeStoreError:
-        raise _database_problem(
-            "We couldn't save your analysis. Please try again."
-        ) from None
-
-    response.headers["Cache-Control"] = _NO_STORE
-    return ResumeAnalysisResponse(
-        id=str(resume_id),
-        status="analyzed",
-        target_role=body.role,
-        ats_score=analysis.ats_score,
-        analysis=analysis,
-    )
 
 
 def _improve_and_store(
     db, client: AiClient, user_id: str, resume_id: str,
     role: str, resume_text: str,
-) -> ImprovedResume:
+) -> tuple[ImprovedResume, dict]:
+    quota_ms = 0
+    ai_ms = 0
+    save_ms = 0
+    t_quota = now()
     with reserved(db, user_id, KIND_IMPROVE):
+        quota_ms = ms(t_quota)
+        t_ai = now()
         improvement = improve_resume(
             client, role=role, resume_text=resume_text
         )
+        ai_ms = ms(t_ai)
+        t_save = now()
         if improvement.target_role.casefold() != role.casefold():
             raise PromptInputError("The generated target role did not match.")
         saved = save_resume_improvement(
             db, user_id, resume_id, improvement
         )
+        save_ms = ms(t_save)
         if not saved:
             raise ResumeStoreError
-        return improvement
+        return improvement, {"quota_ms": quota_ms, "ai_ms": ai_ms, "save_ms": save_ms}
 
 
 @router.post(
@@ -328,54 +384,91 @@ async def improve_saved_resume(
     db=Depends(get_db),
     client: AiClient = Depends(get_ai_client),
 ):
-    # Verify ownership before reserving quota or calling the AI provider.
+    started = now()
+    fetch_ms = 0
+    validate_ms = 0
+    quota_ms = 0
+    ai_ms = 0
+    save_ms = 0
+    outcome = "failure"
+    error_code = None
     try:
-        resume = await run_in_threadpool(
-            get_resume_run, db, user.id, str(resume_id), True
+        # Verify ownership before reserving quota or calling the AI provider.
+        t_fetch = now()
+        try:
+            resume = await run_in_threadpool(
+                get_resume_run, db, user.id, str(resume_id), True
+            )
+        except ResumeStoreError:
+            raise _database_problem(
+                "We couldn't load your resume. Please try again."
+            ) from None
+        fetch_ms = ms(t_fetch)
+
+        if resume is None:
+            raise _problem(404, "not_found", "Resume not found.")
+
+        t_validate = now()
+        document_check = validate_resume_document(resume["resume_text"])
+        validate_ms = ms(t_validate)
+        if not document_check.is_resume:
+            raise _problem(
+                422,
+                "invalid_document",
+                "This file doesn't appear to be a resume or CV. Upload a resume that includes your education, skills, projects, or work experience.",
+            )
+
+        try:
+            improvement, timings = await run_in_threadpool(
+                _improve_and_store,
+                db, client, user.id, str(resume_id),
+                body.role, resume["resume_text"],
+            )
+            quota_ms = timings.get("quota_ms", 0)
+            ai_ms = timings.get("ai_ms", 0)
+            save_ms = timings.get("save_ms", 0)
+        except DailyLimitReached as error:
+            raise limit_problem(error) from None
+        except UsageStoreError:
+            raise usage_problem() from None
+        except AiError as error:
+            raise error.to_app_error() from None
+        except PromptInputError:
+            raise _problem(
+                422, "invalid_input",
+                "The resume or target role could not be improved."
+            ) from None
+        except ResumeStoreError:
+            raise _database_problem(
+                "We couldn't save your improved resume. Please try again."
+            ) from None
+
+        response.headers["Cache-Control"] = _NO_STORE
+        outcome = "success"
+        return ResumeImprovementResponse(
+            id=str(resume_id),
+            improved=improvement,
         )
-    except ResumeStoreError:
-        raise _database_problem(
-            "We couldn't load your resume. Please try again."
-        ) from None
-
-    if resume is None:
-        raise _problem(404, "not_found", "Resume not found.")
-
-    document_check = validate_resume_document(resume["resume_text"])
-    if not document_check.is_resume:
-        raise _problem(
-            422,
-            "invalid_document",
-            "This file doesn't appear to be a resume or CV. Upload a resume that includes your education, skills, projects, or work experience.",
+    except AppError as error:
+        error_code = error.code
+        raise
+    except Exception:
+        error_code = "unexpected"
+        raise
+    finally:
+        log_perf(
+            "ai.feature",
+            feature="resume_improve",
+            operation="endpoint",
+            outcome=outcome,
+            total_ms=ms(started),
+            fetch_ms=fetch_ms,
+            preprocess_ms=validate_ms,
+            quota_ms=quota_ms,
+            ai_ms=ai_ms,
+            save_ms=save_ms,
+            error_code=error_code,
         )
-
-    try:
-        improvement = await run_in_threadpool(
-            _improve_and_store,
-            db, client, user.id, str(resume_id),
-            body.role, resume["resume_text"],
-        )
-    except DailyLimitReached as error:
-        raise limit_problem(error) from None
-    except UsageStoreError:
-        raise usage_problem() from None
-    except AiError as error:
-        raise error.to_app_error() from None
-    except PromptInputError:
-        raise _problem(
-            422, "invalid_input",
-            "The resume or target role could not be improved."
-        ) from None
-    except ResumeStoreError:
-        raise _database_problem(
-            "We couldn't save your improved resume. Please try again."
-        ) from None
-
-    response.headers["Cache-Control"] = _NO_STORE
-    return ResumeImprovementResponse(
-        id=str(resume_id),
-        improved=improvement,
-    )
 
 
 
