@@ -88,8 +88,10 @@ class FakeDb:
         self.fail_rpc_after = None  # name -> callable(db, params)
         self.claims = {}
         self.expire_claim_before_finalize = False
+        self.table_calls = []
 
     def table(self, name):
+        self.table_calls.append(name)
         return Query(self, name)
 
     def plan(self, user_id, plan):
@@ -525,6 +527,33 @@ def test_create_reserves_exactly_one_generation_unit(env, api):
     assert env.db.used(USER_A) == 1
 
 
+@pytest.mark.parametrize("plan", ["free", "premium"])
+def test_create_reads_the_profile_plan_once_per_request(env, api, plan):
+    env.db.plan(USER_A, plan)
+    response = create(api, count=5)
+    assert response.status_code == 201
+    assert env.db.table_calls.count("profiles") == 1
+    assert env.db.used(USER_A) == 1
+
+
+def test_create_quota_exhaustion_still_uses_the_single_plan_lookup(env, api):
+    env.db.usage.extend((i, USER_A, "interview_generate") for i in range(1, 6))
+    env.db.next_usage = 6
+    response = create(api, count=5)
+    assert response.status_code == 429
+    assert response.json()["error"]["code"] == "daily_limit_reached"
+    assert env.ai.calls == [] and env.db.sessions() == []
+    assert env.db.table_calls.count("profiles") == 1
+
+
+def test_create_other_users_resume_is_rejected_with_one_plan_lookup(env, api):
+    theirs = env.db.resume(USER_B)
+    response = create(api, resume_id=theirs)
+    assert response.status_code == 404
+    assert env.ai.calls == [] and env.db.usage == [] and env.db.sessions() == []
+    assert env.db.table_calls.count("profiles") == 1
+
+
 # ---------- resume ownership ----------
 
 def test_own_resume_is_used_and_linked(env, api):
@@ -824,6 +853,17 @@ def test_submit_answer_returns_evaluation_and_persists_it(env, api):
     assert stored["answers"][0]["evaluation"]["score"] == 7
     assert stored["questions"][0]["hint"] == SECRET_HINT
     assert stored["questions"][1]["hint"] is None
+    assert env.db.used(USER_A, "interview_evaluate") == 1
+
+
+def test_submit_answer_reads_plan_once_and_keeps_single_category_lookup(env, api):
+    row = env.db.seed_session(USER_A)
+    response = submit(api, row["id"])
+    assert response.status_code == 200
+    assert env.db.table_calls.count("profiles") == 1
+    # claim/finalize RPCs are not table reads; only the category fallback reads
+    # the session row once because claim_interview_answer does not return it.
+    assert env.db.table_calls.count("interview_sessions") == 1
     assert env.db.used(USER_A, "interview_evaluate") == 1
 
 

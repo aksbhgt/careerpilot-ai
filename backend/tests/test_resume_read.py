@@ -578,6 +578,25 @@ def test_resume_analysis_saves_report_and_returns_no_resume_text(analysis_setup)
     assert len(db.usage) == 1
 
 
+def test_resume_analysis_reads_each_record_once(analysis_setup):
+    client, db, _, _ = analysis_setup
+    run_id = upload(client, A)
+    db.queries.clear()
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/analyze",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert response.status_code == 200
+    assert [(query.table, query.operation) for query in db.queries] == [
+        ("resume_runs", "select"),
+        ("profiles", "select"),
+        ("resume_runs", "update"),
+    ]
+
+
 def test_saved_analysis_is_available_from_resume_detail(analysis_setup):
     client, _, _, _ = analysis_setup
     run_id = upload(client, A)
@@ -834,6 +853,25 @@ def test_resume_improvement_saves_version_without_changing_analysis_fields(
     assert MARKER in calls[0][1]
     assert len(db.usage) == 1
     assert db.usage[0][2] == "improve"
+
+
+def test_resume_improvement_reads_each_record_once(improvement_setup):
+    client, db, _, _ = improvement_setup
+    run_id = upload(client, A)
+    db.queries.clear()
+
+    response = client.post(
+        f"{LIST_URL}/{run_id}/improve",
+        headers=A,
+        json={"role": "Python Developer"},
+    )
+
+    assert response.status_code == 200
+    assert [(query.table, query.operation) for query in db.queries] == [
+        ("resume_runs", "select"),
+        ("profiles", "select"),
+        ("resume_runs", "update"),
+    ]
 
 
 def test_saved_improvement_is_available_from_resume_detail(improvement_setup):

@@ -428,7 +428,10 @@ def _merged_focus_areas(body: CreateSessionRequest) -> list[str]:
     return areas
 
 
-def _generate_and_store(db, client: AiClient, user_id: str, body: CreateSessionRequest, resume_text):
+def _generate_and_store(
+    db, client: AiClient, user_id: str, body: CreateSessionRequest,
+    resume_text, plan: str | None,
+):
     """Reserve quota, call the AI, store the session. Quota is returned on any failure."""
     interview_type = body.interview_type or body.focus or "mixed"
     focus_areas = _merged_focus_areas(body)
@@ -445,7 +448,7 @@ def _generate_and_store(db, client: AiClient, user_id: str, body: CreateSessionR
     ai_ms = 0
     save_ms = 0
     t_quota = now()
-    with reserved(db, user_id, KIND_GENERATE):
+    with reserved(db, user_id, KIND_GENERATE, plan=plan):
         quota_ms = ms(t_quota)
         t_ai = now()
         questions = generate_questions(
@@ -580,18 +583,22 @@ def _session_limit_problem(limit: int):
 
 
 def _check_capacity_and_resume(db, user_id: str, resume_id: UUID | None):
-    """Cheap checks first, so a rejected request never reserves quota or calls the AI."""
+    """Cheap checks first, so a rejected request never reserves quota or calls the AI.
+
+    Returns the fetched plan as well so quota reservation in the same request
+    reuses it instead of reading the profile again.
+    """
     plan = get_resume_plan(db, user_id)
     limit = session_limit(plan)
     if count_sessions(db, user_id) >= limit:
         raise _session_limit_problem(limit)
     if resume_id is None:
-        return None
+        return None, plan
     # Ownership is part of the query: another user's resume looks like a missing one.
     resume = get_resume_run(db, user_id, str(resume_id), include_text=True)
     if resume is None:
         raise _problem(404, "not_found", "Resume not found.")
-    return resume["resume_text"]
+    return resume["resume_text"], plan
 
 
 # ---------- routes ----------
@@ -614,7 +621,7 @@ async def create_interview_session(
     try:
         t_precheck = now()
         try:
-            resume_text = await run_in_threadpool(
+            resume_text, plan = await run_in_threadpool(
                 _check_capacity_and_resume, db, user.id, body.resume_id
             )
         except (InterviewStoreError, ResumeStoreError):
@@ -623,7 +630,7 @@ async def create_interview_session(
 
         try:
             row, timings = await run_in_threadpool(
-                _generate_and_store, db, client, user.id, body, resume_text
+                _generate_and_store, db, client, user.id, body, resume_text, plan
             )
             quota_ms = timings.get("quota_ms", 0)
             ai_ms = timings.get("ai_ms", 0)

@@ -78,13 +78,23 @@ def _parse_time(value) -> datetime | None:
 
 
 
-def reserve(db, user_id: str, kind: str) -> Reservation:
-    """Reserve one unit of today's quota, or raise a safe database error."""
-    try:
-        plan = get_resume_plan(db, user_id)
-    except Exception:
-        log.exception("AI quota plan lookup failed")
-        raise UsageStoreError from None
+_UNSET = object()
+
+
+def reserve(
+    db, user_id: str, kind: str, *, plan: str | None = _UNSET
+) -> Reservation:
+    """Reserve one unit of today's quota, or raise a safe database error.
+
+    Callers that already read the plan for the same request may pass it so the
+    profiles row is not fetched a second time. Otherwise it is read here.
+    """
+    if plan is _UNSET:
+        try:
+            plan = get_resume_plan(db, user_id)
+        except Exception:
+            log.exception("AI quota plan lookup failed")
+            raise UsageStoreError from None
 
     try:
         limit = daily_limit(plan, kind)
@@ -127,9 +137,9 @@ def release(db, user_id: str, reservation: Reservation) -> None:
 
 
 @contextmanager
-def reserved(db, user_id: str, kind: str):
+def reserved(db, user_id: str, kind: str, *, plan: str | None = _UNSET):
     """Reserve quota; release it if the body raises."""
-    reservation = reserve(db, user_id, kind)
+    reservation = reserve(db, user_id, kind, plan=plan)
     try:
         yield reservation
     except BaseException:

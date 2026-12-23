@@ -34,9 +34,11 @@ class FakeDb:
         self.lock = threading.Lock()
         self.calls = []
         self.fail = None
+        self.profile_lookups = 0
 
     def table(self, name):
         assert name == "profiles"
+        self.profile_lookups += 1
         return self
 
     def select(self, *_):
@@ -155,6 +157,41 @@ def test_plan_is_read_from_the_database_not_the_request(db):
     name, params = db.calls[0]
     assert name == "reserve_ai_usage"
     assert params == {"p_user_id": "u1", "p_kind": KIND_GENERATE, "p_limit": 5}
+
+
+def test_reserve_reads_plan_from_database_when_not_supplied(db):
+    db.plans["u1"] = "premium"
+    assert reserve(db, "u1", KIND_GENERATE).limit == 10
+    assert db.profile_lookups == 1
+
+
+def test_reserve_reuses_supplied_plan_without_a_second_profile_lookup(db):
+    assert reserve(db, "u1", KIND_GENERATE, plan="premium").limit == 10
+    assert db.profile_lookups == 0
+    assert db.calls == [(
+        "reserve_ai_usage",
+        {"p_user_id": "u1", "p_kind": KIND_GENERATE, "p_limit": 10},
+    )]
+
+
+def test_reserved_passes_supplied_plan_through_and_keeps_accounting(db):
+    with reserved(db, "u1", KIND_EVALUATE, plan="premium") as reservation:
+        assert reservation.limit == 40
+    assert db.profile_lookups == 0
+    assert db.count("u1", KIND_EVALUATE) == 1
+
+
+def test_supplied_unknown_plan_still_uses_free_limit(db):
+    assert reserve(db, "u1", KIND_GENERATE, plan="enterprise").limit == 5
+    assert db.profile_lookups == 0
+
+
+def test_reserved_with_supplied_plan_still_releases_on_error(db):
+    with pytest.raises(RuntimeError, match="original"):
+        with reserved(db, "u1", KIND_EVALUATE, plan="premium"):
+            raise RuntimeError("original")
+    assert db.profile_lookups == 0
+    assert db.count("u1", KIND_EVALUATE) == 0
 
 
 def test_reservation_is_released_when_the_ai_call_fails(db):
