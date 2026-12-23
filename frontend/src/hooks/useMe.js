@@ -17,13 +17,18 @@ export function useMe() {
   }, [])
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
     api
-      .get('/api/me')
-      .then((me) => active && setState({ status: 'ready', me, error: null }))
-      .catch((error) => active && setState({ status: 'error', me: null, error }))
+      .get('/api/me', { signal: controller.signal, coldStartRetry: true })
+      .then((me) => {
+        if (!controller.signal.aborted) setState({ status: 'ready', me, error: null })
+      })
+      .catch((error) => {
+        if (error?.name === 'AbortError' || controller.signal.aborted) return
+        setState({ status: 'error', me: null, error })
+      })
     return () => {
-      active = false
+      controller.abort()
     }
   }, [attempt])
 
@@ -42,11 +47,13 @@ export function useMe() {
 
   // Refreshes GET /api/me in place without clearing the displayed email while the request runs.
   const refresh = useCallback(async () => {
+    const controller = new AbortController()
     try {
-      const me = await api.get('/api/me')
+      const me = await api.get('/api/me', { signal: controller.signal, coldStartRetry: true })
       if (activeRef.current) setState({ status: 'ready', me, error: null })
       return { ok: true, me, error: null }
     } catch (error) {
+      if (error?.name === 'AbortError') return { ok: false, me: null, error, aborted: true }
       if (activeRef.current) setState({ status: 'error', me: null, error })
       return { ok: false, me: null, error }
     }

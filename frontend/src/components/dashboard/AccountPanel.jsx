@@ -40,16 +40,22 @@ export default function AccountPanel({ state, onRetry, showAccountId = true }) {
       </h2>
 
       {status === 'loading' && (
-        <div role="status" className="mt-5">
-          <p className="text-ink-soft">Loading your account…</p>
+        <div role="status" aria-live="polite" className="mt-5">
+          <p className="text-ink-soft">{slow ? 'Waking up CareerPilot. This usually takes a moment.' : 'Loading your account…'}</p>
           <div aria-hidden="true" className="mt-4 space-y-3">
             <div className="h-4 w-2/3 animate-pulse bg-line" />
             <div className="h-4 w-full animate-pulse bg-line" />
           </div>
+          <div aria-hidden="true" className="mt-4 h-1 overflow-hidden bg-line">
+            <motion.div
+              className="h-full w-1/3 bg-brand"
+              animate={{ x: ['-100%', '320%'] }}
+              transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+            />
+          </div>
           {slow && (
-            <p className="mt-4 text-sm text-ink-soft">
-              This is taking longer than usual. The server may be waking up, which can take up to a
-              minute.
+            <p className="mt-3 text-sm text-ink-soft">
+              Your session is safe. We&apos;ll load your account automatically as soon as the server is ready.
             </p>
           )}
         </div>

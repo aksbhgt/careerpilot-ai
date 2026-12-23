@@ -11,25 +11,34 @@ export function useProfile() {
     error: null,
   })
   const [attempt, setAttempt] = useState(0)
+  const [slow, setSlow] = useState(false)
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
     api
-      .get('/api/profile')
+      .get('/api/profile', { signal: controller.signal, coldStartRetry: true })
       .then((result) => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setState({ status: 'ready', profile: normalizeProfile(result), error: null })
         }
       })
       .catch((error) => {
-        if (active) setState({ status: 'error', profile: EMPTY_PROFILE, error })
+        if (error?.name === 'AbortError' || controller.signal.aborted) return
+        setState({ status: 'error', profile: EMPTY_PROFILE, error })
       })
     return () => {
-      active = false
+      controller.abort()
     }
   }, [attempt])
 
+  useEffect(() => {
+    if (state.status !== 'loading') return
+    const timer = setTimeout(() => setSlow(true), 4000)
+    return () => clearTimeout(timer)
+  }, [state.status, attempt])
+
   const retry = useCallback(() => {
+    setSlow(false)
     setState({ status: 'loading', profile: EMPTY_PROFILE, error: null })
     setAttempt((current) => current + 1)
   }, [])
@@ -38,5 +47,5 @@ export function useProfile() {
     setState({ status: 'ready', profile: normalizeProfile(profile), error: null })
   }, [])
 
-  return { ...state, retry, updateProfile }
+  return { ...state, slow: slow && state.status === 'loading', retry, updateProfile }
 }

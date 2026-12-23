@@ -59,12 +59,22 @@ export default function Overview() {
           Your profile
         </h2>
         {profileState.status === 'loading' && (
-          <div>
-            <p role="status" className="mt-4 text-ink-soft">Loading your profile…</p>
+          <div role="status" aria-live="polite">
+            <p className="mt-4 text-ink-soft">{profileState.slow ? 'Waking up CareerPilot. This usually takes a moment.' : 'Loading your profile…'}</p>
             <div aria-hidden="true" className="mt-4 space-y-3">
               <div className="h-4 w-2/3 animate-pulse bg-line" />
               <div className="h-4 w-full animate-pulse bg-line" />
             </div>
+            <div aria-hidden="true" className="mt-4 h-1 overflow-hidden bg-line">
+              <motion.div
+                className="h-full w-1/3 bg-brand"
+                animate={{ x: ['-100%', '320%'] }}
+                transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }}
+              />
+            </div>
+            {profileState.slow && (
+              <p className="mt-3 text-sm text-ink-soft">Your session is safe. We&apos;ll load your profile automatically as soon as the server is ready.</p>
+            )}
           </div>
         )}
         {profileState.status === 'error' && (

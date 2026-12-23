@@ -1,4 +1,12 @@
 import { supabase } from './supabaseClient'
+import {
+  COLD_START_RETRY_MAX_MS,
+  createAbortError,
+  isColdStartRetryableError,
+  nextColdStartDelayMs,
+  shouldContinueColdStartRetry,
+  sleep,
+} from './coldStartRetry.js'
 
 const API_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '')
 
@@ -35,7 +43,42 @@ async function getAccessToken() {
   return data.session.access_token
 }
 
-async function request(path, { method = 'GET', body, auth = true, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+function toApiError(error) {
+  if (error.name === 'AbortError') return error
+  if (error.name === 'TimeoutError') {
+    return new ApiError({
+      status: 0,
+      code: 'timeout',
+      message: 'The server took too long to respond. Please try again.',
+    })
+  }
+  return new ApiError({
+    status: 0,
+    code: 'network_error',
+    message: "Can't reach the server. Check your internet connection and try again.",
+  })
+}
+
+function combineSignals(signal, timeoutMs) {
+  const timeout = AbortSignal.timeout(timeoutMs)
+  if (!signal) return { signal: timeout, cleanup() {} }
+  if (signal.aborted) return { signal, cleanup() {} }
+
+  const controller = new AbortController()
+  const onAbort = () => controller.abort(signal.reason)
+  const onTimeout = () => controller.abort(timeout.reason)
+  signal.addEventListener('abort', onAbort, { once: true })
+  timeout.addEventListener('abort', onTimeout, { once: true })
+  return {
+    signal: controller.signal,
+    cleanup() {
+      signal.removeEventListener('abort', onAbort)
+      timeout.removeEventListener('abort', onTimeout)
+    },
+  }
+}
+
+async function request(path, { method = 'GET', body, auth = true, timeoutMs = DEFAULT_TIMEOUT_MS, signal, coldStartRetry = false } = {}) {
   const headers = {}
   if (auth) headers.Authorization = `Bearer ${await getAccessToken()}`
 
@@ -47,45 +90,66 @@ async function request(path, { method = 'GET', body, auth = true, timeoutMs = DE
     payload = JSON.stringify(body)
   }
 
-  let response
-  try {
-    response = await fetch(`${API_URL}${path}`, {
-      method,
-      headers,
-      body: payload,
-      signal: AbortSignal.timeout(timeoutMs),
-    })
-  } catch (error) {
-    if (error.name === 'TimeoutError') {
-      throw new ApiError({
-        status: 0,
-        code: 'timeout',
-        message: 'The server took too long to respond. Please try again.',
+  const startedAt = Date.now()
+  let delayMs = 0
+
+  for (;;) {
+    if (signal?.aborted) throw createAbortError()
+    const { signal: requestSignal, cleanup } = combineSignals(signal, timeoutMs)
+    let response
+    try {
+      response = await fetch(`${API_URL}${path}`, {
+        method,
+        headers,
+        body: payload,
+        signal: requestSignal,
       })
+    } catch (error) {
+      cleanup()
+      const apiError = toApiError(error)
+      if (apiError.name === 'AbortError') throw apiError
+      if (
+        coldStartRetry &&
+        method === 'GET' &&
+        isColdStartRetryableError(apiError) &&
+        shouldContinueColdStartRetry({ startedAt, maxMs: COLD_START_RETRY_MAX_MS })
+      ) {
+        delayMs = nextColdStartDelayMs(delayMs)
+        await sleep(delayMs, signal)
+        continue
+      }
+      throw apiError
     }
-    throw new ApiError({
-      status: 0,
-      code: 'network_error',
-      message: "Can't reach the server. Check your internet connection and try again.",
-    })
+    cleanup()
+
+    if (response.status === 204) return null
+
+    // Errors from our backend are JSON, but a proxy or host error page may not be.
+    const data = await response.json().catch(() => null)
+
+    if (!response.ok) {
+      const failure = data?.error
+      const apiError = new ApiError({
+        status: response.status,
+        code: failure?.code ?? 'unknown_error',
+        message: failure?.message ?? 'Something went wrong. Please try again.',
+        details: failure?.details,
+      })
+      if (
+        coldStartRetry &&
+        method === 'GET' &&
+        isColdStartRetryableError(apiError) &&
+        shouldContinueColdStartRetry({ startedAt, maxMs: COLD_START_RETRY_MAX_MS })
+      ) {
+        delayMs = nextColdStartDelayMs(delayMs)
+        await sleep(delayMs, signal)
+        continue
+      }
+      throw apiError
+    }
+
+    return data
   }
-
-  if (response.status === 204) return null
-
-  // Errors from our backend are JSON, but a proxy or host error page may not be.
-  const data = await response.json().catch(() => null)
-
-  if (!response.ok) {
-    const failure = data?.error
-    throw new ApiError({
-      status: response.status,
-      code: failure?.code ?? 'unknown_error',
-      message: failure?.message ?? 'Something went wrong. Please try again.',
-      details: failure?.details,
-    })
-  }
-
-  return data
 }
 
 
