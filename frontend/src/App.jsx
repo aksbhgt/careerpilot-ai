@@ -8,6 +8,7 @@ import GuestRoute from './components/GuestRoute'
 import Layout from './components/Layout'
 import ProtectedRoute from './components/ProtectedRoute'
 import ChristmasExperience from './components/ChristmasExperience'
+import SnowCaps from './components/SnowCaps'
 import AuthCallback from './pages/AuthCallback'
 import Landing from './pages/Landing'
 import Login from './pages/Login'
@@ -41,6 +42,7 @@ export default function App() {
   return (
     <>
       <ChristmasExperience />
+      <SnowCaps />
       <Routes>
       {/* Logged-in area: its own layout, without the marketing navbar and footer. */}
       <Route element={<ProtectedRoute />}>
