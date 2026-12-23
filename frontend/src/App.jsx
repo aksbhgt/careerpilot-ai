@@ -1,26 +1,40 @@
+import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import Button from './components/Button'
 import Container from './components/Container'
 import NotFoundArt from './components/fx/NotFoundArt'
 import SplitWords from './components/fx/SplitWords'
-import DashboardLayout from './components/dashboard/DashboardLayout'
 import GuestRoute from './components/GuestRoute'
 import Layout from './components/Layout'
+import PageLoader from './components/PageLoader'
 import ProtectedRoute from './components/ProtectedRoute'
 import ChristmasExperience from './components/ChristmasExperience'
-import AuthCallback from './pages/AuthCallback'
 import Landing from './pages/Landing'
-import Login from './pages/Login'
-import Signup from './pages/Signup'
-import ForgotPassword from './pages/ForgotPassword'
-import ResetPassword from './pages/ResetPassword'
-import PrivacyPolicy from './pages/PrivacyPolicy'
-import TermsOfService from './pages/TermsOfService'
 import { LEGAL_PATHS } from './lib/legalConsent'
-import Account from './pages/dashboard/Account'
-import Interview from './pages/dashboard/Interview'
-import Overview from './pages/dashboard/Overview'
-import Resume from './pages/dashboard/Resume'
+
+function lazyPage(loader) {
+  const Component = lazy(loader)
+  return function LazyPage() {
+    return (
+      <Suspense fallback={<PageLoader />}>
+        <Component />
+      </Suspense>
+    )
+  }
+}
+
+const DashboardLayout = lazyPage(() => import('./components/dashboard/DashboardLayout'))
+const AuthCallback = lazyPage(() => import('./pages/AuthCallback'))
+const Login = lazyPage(() => import('./pages/Login'))
+const Signup = lazyPage(() => import('./pages/Signup'))
+const ForgotPassword = lazyPage(() => import('./pages/ForgotPassword'))
+const ResetPassword = lazyPage(() => import('./pages/ResetPassword'))
+const PrivacyPolicy = lazyPage(() => import('./pages/PrivacyPolicy'))
+const TermsOfService = lazyPage(() => import('./pages/TermsOfService'))
+const Account = lazyPage(() => import('./pages/dashboard/Account'))
+const Interview = lazyPage(() => import('./pages/dashboard/Interview'))
+const Overview = lazyPage(() => import('./pages/dashboard/Overview'))
+const Resume = lazyPage(() => import('./pages/dashboard/Resume'))
 
 function NotFound() {
   return (
