@@ -381,7 +381,7 @@ class FakeAi:
         self.error = None
         self.delay = 0.0
 
-    def generate_json(self, *, system, user, schema, parse, temperature, max_output_tokens):
+    def generate_json(self, *, system, user, schema, parse, temperature, max_output_tokens, feature=None, operation=None):
         self.calls.append({"system": system, "user": user})
         if self.delay:
             threading.Event().wait(self.delay)

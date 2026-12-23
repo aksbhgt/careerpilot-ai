@@ -26,4 +26,6 @@ def analyze_resume(
         parse=parse_resume_analysis,
         temperature=0.2,
         max_output_tokens=3072,
+        feature="resume_analyze",
+        operation="generate_resume_analysis",
     )

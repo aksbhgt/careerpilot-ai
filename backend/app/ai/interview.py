@@ -51,6 +51,8 @@ def generate_questions(
         parse=partial(parse_questions, expected=count),
         temperature=0.8,
         max_output_tokens=4096,
+        feature="interview_generate",
+        operation="generate_interview_questions",
     )
 
 
@@ -73,4 +75,6 @@ def evaluate_answer(
         parse=parse_evaluation,
         temperature=0.2,
         max_output_tokens=2048,
+        feature="interview_evaluate",
+        operation="evaluate_interview_answer",
     )
