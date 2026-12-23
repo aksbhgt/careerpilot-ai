@@ -1,5 +1,6 @@
 import json
 import logging
+import sys
 
 import httpx
 
@@ -300,3 +301,227 @@ def test_budget_reconcile_timing_logged_when_usage_available(caplog):
     assert "budget_reserve_ms=" in msg
     assert "budget_reconcile_ms=" in msg
     assert "provider_http_ms=" in msg
+
+
+def test_log_perf_emits_info_when_no_handler_configured(capsys):
+    # Simulate default-Uvicorn-like case: no handlers on app logger or ancestors.
+    from app.ai import metrics
+
+    perf_logger = logging.getLogger("app.ai.metrics")
+    root = logging.getLogger()
+
+    old_logger_handlers = perf_logger.handlers[:]
+    old_logger_level = perf_logger.level
+    old_logger_propagate = perf_logger.propagate
+    old_root_handlers = root.handlers[:]
+    old_root_level = root.level
+    old_configured = metrics._HANDLER_CONFIGURED
+
+    try:
+        for h in perf_logger.handlers[:]:
+            perf_logger.removeHandler(h)
+        for h in root.handlers[:]:
+            root.removeHandler(h)
+        perf_logger.setLevel(logging.NOTSET)
+        perf_logger.propagate = True
+        root.setLevel(logging.WARNING)
+        metrics._HANDLER_CONFIGURED = False
+
+        metrics.log_perf("ai.request", feature="resume_analyze", outcome="success", total_ms=12)
+        metrics.log_perf("ai.feature", feature="resume_analyze", outcome="success", total_ms=20)
+
+        captured = capsys.readouterr()
+        lines = [line for line in captured.out.splitlines() if "event=ai.request" in line or "event=ai.feature" in line]
+        assert len(lines) == 2
+        assert all(line.startswith("INFO:app.ai.metrics:") for line in lines)
+        assert "event=ai.request feature=resume_analyze outcome=success total_ms=12" in lines[0]
+        # no duplicate output
+        assert captured.err == ""
+        assert sum(1 for line in captured.out.splitlines() if "event=ai.request" in line) == 1
+        assert len(perf_logger.handlers) == 1
+    finally:
+        # cleanup: remove fallback handler if added
+        for h in perf_logger.handlers[:]:
+            perf_logger.removeHandler(h)
+        for h in old_logger_handlers:
+            perf_logger.addHandler(h)
+        perf_logger.setLevel(old_logger_level)
+        perf_logger.propagate = old_logger_propagate
+        for h in root.handlers[:]:
+            root.removeHandler(h)
+        for h in old_root_handlers:
+            root.addHandler(h)
+        root.setLevel(old_root_level)
+        metrics._HANDLER_CONFIGURED = old_configured
+
+
+def _snapshot_logging_state():
+    from app.ai import metrics
+
+    perf_logger = logging.getLogger("app.ai.metrics")
+    root = logging.getLogger()
+    return {
+        "metrics": metrics,
+        "perf_logger": perf_logger,
+        "root": root,
+        "logger_handlers": perf_logger.handlers[:],
+        "logger_level": perf_logger.level,
+        "logger_propagate": perf_logger.propagate,
+        "root_handlers": root.handlers[:],
+        "root_level": root.level,
+        "configured": metrics._HANDLER_CONFIGURED,
+    }
+
+
+def _restore_logging_state(state):
+    perf_logger = state["perf_logger"]
+    root = state["root"]
+    metrics = state["metrics"]
+    for h in perf_logger.handlers[:]:
+        perf_logger.removeHandler(h)
+    for h in state["logger_handlers"]:
+        perf_logger.addHandler(h)
+    perf_logger.setLevel(state["logger_level"])
+    perf_logger.propagate = state["logger_propagate"]
+    for h in root.handlers[:]:
+        root.removeHandler(h)
+    for h in state["root_handlers"]:
+        root.addHandler(h)
+    root.setLevel(state["root_level"])
+    metrics._HANDLER_CONFIGURED = state["configured"]
+
+
+def test_log_perf_fallback_when_root_handler_level_blocks_info(capsys):
+    # Case 1: root handler exists but handler level is WARNING.
+    state = _snapshot_logging_state()
+    metrics = state["metrics"]
+    perf_logger = state["perf_logger"]
+    root = state["root"]
+    try:
+        for h in perf_logger.handlers[:]:
+            perf_logger.removeHandler(h)
+        for h in root.handlers[:]:
+            root.removeHandler(h)
+        root_handler = logging.StreamHandler(sys.stdout)
+        root_handler.setLevel(logging.WARNING)
+        root.addHandler(root_handler)
+        root.setLevel(logging.NOTSET)
+        perf_logger.handlers.clear()
+        perf_logger.setLevel(logging.NOTSET)
+        perf_logger.propagate = True
+        metrics._HANDLER_CONFIGURED = False
+
+        metrics.log_perf("ai.request", feature="resume_analyze", outcome="success", total_ms=1)
+
+        captured = capsys.readouterr()
+        lines = [line for line in captured.out.splitlines() if "event=ai.request" in line]
+        assert len(lines) == 1
+        assert "feature=resume_analyze" in lines[0]
+        # No duplicate: fallback handler installed on logger, propagation disabled.
+        assert len(perf_logger.handlers) == 1
+        assert perf_logger.propagate is False
+    finally:
+        _restore_logging_state(state)
+
+
+def test_log_perf_fallback_when_handler_filters_out_info(capsys):
+    # Case 2: handler exists but filter rejects INFO records.
+    class DropInfo(logging.Filter):
+        def filter(self, record):
+            return record.levelno > logging.INFO
+
+    state = _snapshot_logging_state()
+    metrics = state["metrics"]
+    perf_logger = state["perf_logger"]
+    root = state["root"]
+    try:
+        for h in perf_logger.handlers[:]:
+            perf_logger.removeHandler(h)
+        for h in root.handlers[:]:
+            root.removeHandler(h)
+        root_handler = logging.StreamHandler(sys.stdout)
+        root_handler.setLevel(logging.INFO)
+        root_handler.addFilter(DropInfo())
+        root.addHandler(root_handler)
+        root.setLevel(logging.NOTSET)
+        perf_logger.handlers.clear()
+        perf_logger.setLevel(logging.NOTSET)
+        perf_logger.propagate = True
+        metrics._HANDLER_CONFIGURED = False
+
+        metrics.log_perf("ai.feature", feature="interview_generate", outcome="success", total_ms=2)
+
+        captured = capsys.readouterr()
+        lines = [line for line in captured.out.splitlines() if "event=ai.feature" in line]
+        assert len(lines) == 1
+        assert "feature=interview_generate" in lines[0]
+        assert len(perf_logger.handlers) == 1
+        assert perf_logger.propagate is False
+    finally:
+        _restore_logging_state(state)
+
+
+def test_log_perf_uses_existing_info_handler_when_ancestor_level_blocks(capsys):
+    # Case 3: ancestor/root logger level blocks INFO, but an existing INFO-capable
+    # root handler exists. Must not add duplicate handler; must emit via existing handler.
+    state = _snapshot_logging_state()
+    metrics = state["metrics"]
+    perf_logger = state["perf_logger"]
+    root = state["root"]
+    try:
+        for h in perf_logger.handlers[:]:
+            perf_logger.removeHandler(h)
+        for h in root.handlers[:]:
+            root.removeHandler(h)
+
+        root_handler = logging.StreamHandler(sys.stdout)
+        root_handler.setLevel(logging.INFO)  # handler can emit INFO
+        root.addHandler(root_handler)
+        root.setLevel(logging.WARNING)       # ancestor level blocks effective INFO
+        perf_logger.handlers.clear()
+        perf_logger.setLevel(logging.NOTSET)  # inherits WARNING effective level
+        perf_logger.propagate = True
+        metrics._HANDLER_CONFIGURED = False
+
+        metrics.log_perf("ai.request", feature="resume_improve", outcome="success", total_ms=3)
+
+        captured = capsys.readouterr()
+        lines = [l for l in captured.out.splitlines() if "event=ai.request" in l and "feature=resume_improve" in l]
+        assert len(lines) == 1  # emitted once via existing root handler, no duplicate
+        assert perf_logger.handlers == []  # no fallback handler added
+        assert perf_logger.level == logging.INFO  # adjusted so record is not blocked
+    finally:
+        _restore_logging_state(state)
+
+
+def test_log_perf_fallback_when_metrics_logger_has_warning_handler(capsys):
+    # Regression: metrics logger's own WARNING handler should not suppress INFO perf logs.
+    state = _snapshot_logging_state()
+    metrics = state["metrics"]
+    perf_logger = state["perf_logger"]
+    root = state["root"]
+    try:
+        for h in perf_logger.handlers[:]:
+            perf_logger.removeHandler(h)
+        for h in root.handlers[:]:
+            root.removeHandler(h)
+
+        own_handler = logging.StreamHandler(sys.stdout)
+        own_handler.setLevel(logging.WARNING)
+        perf_logger.addHandler(own_handler)
+        perf_logger.setLevel(logging.NOTSET)
+        perf_logger.propagate = True
+        root.setLevel(logging.NOTSET)
+        metrics._HANDLER_CONFIGURED = False
+
+        metrics.log_perf("ai.request", feature="interview_evaluate", outcome="success", total_ms=4)
+
+        captured = capsys.readouterr()
+        lines = [l for l in captured.out.splitlines() if "event=ai.request" in l and "feature=interview_evaluate" in l]
+        assert len(lines) == 1
+        assert "outcome=success" in lines[0]
+        # existing WARNING handler remains, fallback added once; no duplicate output
+        assert len(perf_logger.handlers) == 2
+        assert sum(1 for h in perf_logger.handlers if getattr(h, "level", None) == logging.INFO) == 1
+    finally:
+        _restore_logging_state(state)
