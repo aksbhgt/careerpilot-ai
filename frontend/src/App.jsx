@@ -9,6 +9,7 @@ import Layout from './components/Layout'
 import PageLoader from './components/PageLoader'
 import ProtectedRoute from './components/ProtectedRoute'
 import ChristmasExperience from './components/ChristmasExperience'
+import SnowCaps from './components/SnowCaps'
 import Landing from './pages/Landing'
 import { LEGAL_PATHS } from './lib/legalConsent'
 
@@ -55,6 +56,7 @@ export default function App() {
   return (
     <>
       <ChristmasExperience />
+      <SnowCaps />
       <Routes>
       {/* Logged-in area: its own layout, without the marketing navbar and footer. */}
       <Route element={<ProtectedRoute />}>
