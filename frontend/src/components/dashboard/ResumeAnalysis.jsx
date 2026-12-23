@@ -123,12 +123,9 @@ export default function ResumeAnalysis({ resume, onClose }) {
     setError(null)
     try {
       const data = await api.post(`/api/resume/${resume.id}/analyze`, { role: role.trim() })
-      const saved = data.analysis || data.improved
-        ? data
-        : await api.get(`/api/resume/${resume.id}`)
       setReport((current) => ({
-        ...saved,
-        improved: current?.improved ?? saved.improved ?? null,
+        ...data,
+        improved: current?.improved ?? data.improved ?? null,
       }))
       celebrate()
     } catch (err) {
