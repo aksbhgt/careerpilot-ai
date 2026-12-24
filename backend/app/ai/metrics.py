@@ -28,6 +28,6 @@ def log_perf(event: str, **fields: Any) -> None:
     try:
         parts = " ".join(f"{k}={v}" for k, v in safe.items())
         log.info(parts)
-    except Exception:
+    except Exception:  # nosec B110
         # Metrics must never affect feature execution.
         pass

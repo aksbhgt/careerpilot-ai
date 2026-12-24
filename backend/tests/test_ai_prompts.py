@@ -1,4 +1,5 @@
 import re
+import time
 
 import pytest
 from pydantic import ValidationError
@@ -91,6 +92,25 @@ def test_contact_details_are_redacted_but_dates_and_numbers_survive():
     assert out.count("[link]") == 3
     for kept in ("2021-2025", "8.7 CGPA", "120000 rows", "2019 2020 2021"):
         assert kept in out
+
+
+def test_contact_redaction_stays_linear_on_pathological_input():
+    # Previously this pattern backtracked quadratically on a long local-part
+    # candidate followed by "@" and a long dot-free domain.
+    text = "a" * 15_000 + "@" + "b" * 14_998
+    started = time.perf_counter()
+    out = redact_contact_details(text)
+    elapsed = time.perf_counter() - started
+    assert out == text
+    assert elapsed < 0.5
+
+    # A long local-part-like token with no "@" must not stall either.
+    text = "a." * 7_500
+    started = time.perf_counter()
+    out = redact_contact_details(text)
+    elapsed = time.perf_counter() - started
+    assert out == text
+    assert elapsed < 0.5
 
 
 def test_resume_is_redacted_inside_the_prompt():

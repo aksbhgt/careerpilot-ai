@@ -171,6 +171,9 @@ def test_improver_uses_expected_schema_parser_and_limits():
 
 SOURCE_FIDELITY_RESUME = """Data Entry Operator | BCA Student
 
+CONTACT
+candidate@example.com | 9876543210
+
 CAREER OBJECTIVE
 BCA student seeking a data entry position, with focus on accuracy and organised records.
 
@@ -220,9 +223,9 @@ def test_improvement_prompt_prioritizes_source_fidelity():
     ):
         assert detail in user
 
-    # No contact details are included in this regression fixture.
-    assert "9876543210" not in user
+    # Synthetic contact details must not reach the model prompt.
     assert "candidate@example.com" not in user
+    assert "9876543210" not in user
 
 
 def test_improvement_prompt_prevents_inferred_proficiency():

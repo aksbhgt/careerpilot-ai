@@ -2,7 +2,8 @@
 
 from io import BytesIO
 from pathlib import Path
-from xml.sax.saxutils import escape
+# Used only to escape text, never to parse XML.
+from xml.sax.saxutils import escape  # nosec B406
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_LEFT

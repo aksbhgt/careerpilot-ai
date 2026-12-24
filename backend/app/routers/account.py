@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+import contextlib
 import hashlib
 import html
 import httpx
@@ -363,7 +364,8 @@ async def send_email_change_welcome(
             resend_response.raise_for_status()
             resend_data = resend_response.json()
     except Exception:
-        try:
+        # Recording the failure marker is best-effort cleanup.
+        with contextlib.suppress(Exception):
             db.table("email_change_welcome_events").update(
                 {
                     "status": "failed",
@@ -372,8 +374,6 @@ async def send_email_change_welcome(
                     "updated_at": now,
                 }
             ).eq("id", event_id).execute()
-        except Exception:
-            pass
 
         raise HTTPException(
             status_code=503,

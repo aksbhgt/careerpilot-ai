@@ -8,7 +8,8 @@ safe to show to the student.
 
 import json
 import re
-import subprocess
+# Used only for the fixed-argument isolated extraction worker, never a shell.
+import subprocess  # nosec B404
 import sys
 import zipfile
 from dataclasses import dataclass
@@ -109,7 +110,8 @@ def clean_text(raw: str) -> str:
 def _run_worker(kind: str, data: bytes) -> dict:
     limit = MAX_PDF_PAGES if kind == "pdf" else 0
     try:
-        result = subprocess.run(
+        # Fixed argv, no shell, isolated worker.
+        result = subprocess.run(  # nosec B603
             [sys.executable, "-I", str(_WORKER), kind, str(limit), str(MAX_TEXT_CHARS)],
             input=data,
             capture_output=True,

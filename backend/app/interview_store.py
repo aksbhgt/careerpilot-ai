@@ -183,7 +183,7 @@ def release_answer_claim(
                 "p_claim_token": claim_token,
             },
         ).execute()
-    except Exception:
+    except Exception:  # nosec B110
         # The database claim expires automatically and can then be recovered.
         pass
 

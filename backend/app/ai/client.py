@@ -125,7 +125,8 @@ class AiClient:
     def _backoff(retry_after: str | None) -> float:
         if retry_after and retry_after.strip().isdigit():
             return min(float(retry_after), MAX_RETRY_AFTER_S)
-        return 1.0 + random.random()
+        # Retry jitter only; not used for security-sensitive randomness.
+        return 1.0 + random.random()  # nosec B311
 
     def _post(self, url: str, headers: dict, body: dict, max_output_tokens: int, meta_out: dict | None = None) -> tuple[dict, dict]:
         started = time.monotonic()

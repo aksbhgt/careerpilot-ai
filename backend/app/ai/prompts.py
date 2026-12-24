@@ -69,11 +69,13 @@ class PromptInputError(ValueError):
     """The caller passed input that must be rejected before any AI call."""
 
 
-_INVISIBLE = re.compile(r"[​-‏‪-‮⁠-⁤﻿]")
+_INVISIBLE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 _FORGED_TAG = re.compile(r"</?[a-z_]+_[0-9a-f]{16}>", re.IGNORECASE)
 _BLANK_RUNS = re.compile(r"\n{3,}")
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Possessive quantifiers plus a start boundary keep this linear on long
+# non-matching inputs (e.g. a long local-part-like token without a domain).
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]++@[\w-]++(?:\.[\w-]++)++")
 _URL = re.compile(r"(?:https?://|www\.)\S+|\b(?:linkedin|github)\.com/\S+", re.IGNORECASE)
 _PHONE = re.compile(r"(?<!\d)(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
 

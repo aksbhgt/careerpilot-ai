@@ -149,16 +149,20 @@ Do not commit real values. Keep secrets in local env files or deployment secret 
 - `GEMINI_API_KEY`
 - `GEMINI_MODEL`
 - `AI_DAILY_TOKEN_BUDGET`
+- Optional: `RESEND_API_KEY`, `RATE_LIMIT_ENABLED`, `RATE_LIMIT_REQUESTS_PER_MINUTE`,
+  `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `AI_TIMEOUT_S`,
+  `AI_MAX_CONCURRENCY`
 
 ### Backend staging template (`backend/.env.staging.example`)
 - `SUPABASE_URL`
 - `SUPABASE_SECRET_KEY`
 - `STAGING_PROJECT_REF`
-- `FRONTEND_ORIGINS` (commented placeholder)
+- `FRONTEND_ORIGINS` (commented placeholder; exact deployed staging origins only)
 - `RATE_LIMIT_KEY_PREFIX`
 - `AI_DAILY_TOKEN_BUDGET`
+- Optional: `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `RESEND_API_KEY`
 
-Additional backend settings exist in code (e.g. timeout/concurrency/rate-limit/budget tuning and Upstash credentials). Configure only the variables required for your environment and keep secrets private.
+Additional backend settings exist in code (e.g. timeout/concurrency/rate-limit/budget tuning). Configure only the variables required for your environment and keep secrets private. The `.env.example` files contain empty or local-development placeholders only and must never be filled with real credentials in a commit.
 
 ## Testing and build commands
 
@@ -187,13 +191,29 @@ cd backend
 - **Frontend:** static Vite build (`frontend/dist`); repository includes `frontend/public/_headers` for CSP/security headers in compatible static hosting setups.
 - **Backend:** FastAPI service run with Uvicorn (production settings disable public docs/OpenAPI).
 - **Database/Auth:** Supabase project (Auth + Postgres + RPC). Use separate staging/production projects and environment-specific secrets.
-- **Release safety:** follow `docs/RELEASE_READINESS.md` and verify staging/production isolation before any production deployment claim.
+- **Release safety:** follow [docs/RELEASE_READINESS.md](docs/RELEASE_READINESS.md) and verify staging/production isolation before any production deployment claim.
 
 ## Security, privacy, and eligibility
 
 - **18+ only:** users confirm eligibility by self-declaration during signup.
-- **No secrets in source:** never commit `.env` files, API keys, service-role keys, or tokens.
+- **No secrets in source:** never commit `.env` files, API keys, service-role keys, or tokens. CI secret scanning checks the working tree and Git history.
 - **Auth & authorization:** backend verifies Supabase JWTs; data access must remain user-scoped.
 - **Privacy:** resume/interview/profile data is processed to provide requested features; see `frontend/src/pages/PrivacyPolicy.jsx` and `frontend/src/pages/TermsOfService.jsx` for the in-app legal text.
 - **AI caution:** AI outputs can be incomplete or incorrect and are not legal, financial, or recruitment guarantees.
 - **Operational caution:** do not weaken RLS, expose service-role credentials to the frontend, or copy production data into staging.
+- **Reporting a vulnerability:** please do not open a public issue for security problems. Follow [SECURITY.md](SECURITY.md) for private reporting instructions.
+
+## CI and dependency monitoring
+
+- GitHub Actions runs backend tests, Bandit, `pip-audit`, frontend tests, Oxlint, the production build, `npm audit`, and Gitleaks secret scanning on pull requests to `main`, pushes to `main`, and a weekly schedule.
+- Workflows use read-only repository permissions, cancel superseded runs, pin third-party actions to full commit SHAs, and do not deploy or use repository secrets.
+- Dependabot monitors Python (`backend/`), npm (`frontend/`), and GitHub Actions dependencies.
+- Known dependency exceptions, including the Pillow advisory with no patched upstream release, are documented in [docs/SECURITY_EXCEPTIONS.md](docs/SECURITY_EXCEPTIONS.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for local setup, checks, and pull request expectations. Preserve user-scoped authorization checks, RLS policies, and existing security headers when making changes.
+
+## License
+
+This repository does not currently include a license file, and licensing terms have not been finalized. Contact the repository owner for permission before reusing or redistributing this code.

@@ -1,5 +1,6 @@
 """Run staging integration tests using only backend/.env.staging."""
 
+import hashlib
 import os
 import re
 import sys
@@ -11,7 +12,11 @@ from dotenv import dotenv_values
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 STAGING_ENV_FILE = BACKEND_DIR / ".env.staging"
 STAGING_TESTS_DIR = BACKEND_DIR / "staging_tests"
-EXPECTED_STAGING_PROJECT_REF = "example-staging-project"
+# SHA-256 of the authorized staging project ref; keeps the exact allow-list
+# without embedding the project identifier in the public repository.
+EXPECTED_STAGING_PROJECT_REF_SHA256 = (
+    "3d9a41f8b05a6d798931f34cdca207ee1218e4168ec334bde75819799b07f85d"
+)
 
 # Ensure backend modules are importable when this script is run directly.
 if str(BACKEND_DIR) not in sys.path:
@@ -36,7 +41,10 @@ def _load_staging_environment() -> str:
     project_ref = values["STAGING_PROJECT_REF"].strip()
     if not re.fullmatch(r"[a-z0-9-]+", project_ref):
         raise RuntimeError("STAGING_PROJECT_REF has an invalid format.")
-    if project_ref != EXPECTED_STAGING_PROJECT_REF:
+    if (
+        hashlib.sha256(project_ref.encode("utf-8")).hexdigest()
+        != EXPECTED_STAGING_PROJECT_REF_SHA256
+    ):
         raise RuntimeError(
             "STAGING_PROJECT_REF does not match the authorized staging project."
         )

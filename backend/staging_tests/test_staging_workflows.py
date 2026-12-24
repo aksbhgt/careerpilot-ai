@@ -1,5 +1,6 @@
 """End-to-end database workflow tests using a disposable staging Auth user."""
 
+import hashlib
 import os
 import secrets
 import uuid
@@ -24,8 +25,10 @@ from app.resume_store import (
 )
 from app.usage import KIND_GENERATE, release, reserve
 
-EXPECTED_STAGING_PROJECT_REF = "example-staging-project"
 LEGAL_POLICY_VERSION = "2026-12-18"
+EXPECTED_STAGING_PROJECT_REF_SHA256 = (
+    "3d9a41f8b05a6d798931f34cdca207ee1218e4168ec334bde75819799b07f85d"
+)
 
 
 def _consent_metadata(**overrides):
@@ -76,7 +79,11 @@ def staging_context():
     project_ref = os.environ["STAGING_PROJECT_REF"].strip()
     parsed = urlparse(settings.supabase_url)
 
-    if project_ref != EXPECTED_STAGING_PROJECT_REF:
+    if (
+        not project_ref
+        or hashlib.sha256(project_ref.encode("utf-8")).hexdigest()
+        != EXPECTED_STAGING_PROJECT_REF_SHA256
+    ):
         raise RuntimeError("Refusing to run staging tests outside the authorized staging project.")
     if parsed.hostname != f"{project_ref}.supabase.co":
         raise RuntimeError("Refusing to create a test user outside the configured staging project.")
@@ -241,7 +248,11 @@ def test_staging_signup_rejects_invalid_consent(invalid_consent):
     project_ref = os.environ["STAGING_PROJECT_REF"].strip()
     parsed = urlparse(settings.supabase_url)
 
-    if project_ref != EXPECTED_STAGING_PROJECT_REF:
+    if (
+        not project_ref
+        or hashlib.sha256(project_ref.encode("utf-8")).hexdigest()
+        != EXPECTED_STAGING_PROJECT_REF_SHA256
+    ):
         raise RuntimeError("Refusing to run staging tests outside the authorized staging project.")
     if parsed.hostname != f"{project_ref}.supabase.co":
         raise RuntimeError("Refusing to create a test user outside the configured staging project.")

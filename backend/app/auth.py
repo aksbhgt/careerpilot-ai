@@ -12,7 +12,8 @@ from app.config import get_settings
 # Supabase signs user tokens with asymmetric keys. Anything else (HS256 in
 # particular) is rejected, so a forged token can't be signed with a public key.
 ALLOWED_ALGORITHMS = ["ES256", "RS256"]
-TOKEN_AUDIENCE = "authenticated"
+# Required JWT audience claim; not a password or credential.
+TOKEN_AUDIENCE = "authenticated"  # nosec B105
 
 logger = logging.getLogger(__name__)
 
